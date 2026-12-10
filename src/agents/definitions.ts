@@ -103,10 +103,12 @@ export class AgentDefinitions {
     for (const file of findAgentFiles(customRoots(this.workspace()))) {
       try {
         const md = fs.readFileSync(file, "utf8");
-        const { data } = parseFrontmatter(md);
+        const { data, body } = parseFrontmatter(md);
         const name = String(data.name ?? path.basename(file, ".md"));
         const description = Array.isArray(data.description) ? data.description.join(" ") : (data.description as string | undefined);
-        if (!byName.has(name)) byName.set(name, { source: "custom", name, path: file, description, markdown: md });
+        // Ohne YAML-Kopf anzeigen (sonst wird er als Überschrift dargestellt); Beschreibung kursiv voran
+        const markdown = [description ? `*${description}*` : "", body.trim()].filter(Boolean).join("\n\n") || md;
+        if (!byName.has(name)) byName.set(name, { source: "custom", name, path: file, description, markdown });
       } catch { /* ignorieren */ }
     }
     this.cache = { at: Date.now(), byName };

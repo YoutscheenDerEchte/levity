@@ -12,7 +12,9 @@
 - "Show diff" opens the whole file instead of just the changed snippet. Optional (`levity.openDiffOnEdit`): when agy asks
   to change a file, also open it in an editor tab with **Accept** / **Reject** in the editor title.
 - A file that agy addresses by its short Windows name (`KM-RUF~1`) and its long name is listed once in the changes card.
-- Clearer Marketplace name and description, more search keywords.
+- Agent hover cards are no longer cut off on the agent map, and open upwards when there is no room below.
+- Custom agent definitions show their description and text instead of the raw YAML header.
+- Clearer Marketplace name and description, more search keywords; new GIFs and screenshots.
 - "Report a problem" (sidebar footer and command palette) opens a GitHub issue with Levity, agy, VS Code and OS versions filled in – nothing is sent automatically.
 - File links in agy's answers (`file:///…`) are clickable again instead of showing as raw text.
 - The "changed files" card now appears under the answer that made the changes, even when a queued message follows right away.

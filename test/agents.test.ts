@@ -179,3 +179,18 @@ test("Unteragent mit beendetem Durchlauf gilt sofort als wartend, nicht als lauf
   applyTranscriptLine(st, { step_index: 3, type: "SYSTEM_MESSAGE", created_at: "2026-12-09T10:00:10Z", content: "neue Nachricht" });
   assert.equal(st.turnDone, false, "neue Nachricht weckt den Agenten wieder");
 });
+
+import { AgentDefinitions } from "../src/agents/definitions";
+import fsx from "node:fs";
+import osx from "node:os";
+import pathx from "node:path";
+
+test("Agenten-Definition: YAML-Kopf wird nicht als Text angezeigt", () => {
+  const ws = fsx.mkdtempSync(pathx.join(osx.tmpdir(), "levity-def-"));
+  fsx.mkdirSync(pathx.join(ws, ".agents", "agents"), { recursive: true });
+  fsx.writeFileSync(pathx.join(ws, ".agents", "agents", "docs.md"), "---\nname: docs-writer\ndescription: Writes docs.\ntools: [read_file]\n---\n# Docs Writer\n\nBe brief.\n");
+  const def = new AgentDefinitions(() => ws).definitionFor("docs-writer")!;
+  assert.equal(def.markdown, "*Writes docs.*\n\n# Docs Writer\n\nBe brief.");
+  assert.ok(!def.markdown.includes("tools:"));
+  fsx.rmSync(ws, { recursive: true, force: true });
+});

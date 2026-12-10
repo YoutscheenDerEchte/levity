@@ -1,5 +1,6 @@
 // Gemeinsame Bausteine für Unteragenten-Karten im Chat und die Agenten-Karte.
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { relText } from "./paths";
 import type { AgentNode, AgentStep, SubagentModel } from "../../src/shared/protocol";
 import { SUBAGENT_MODELS, canRestart } from "../../src/shared/restart";
@@ -179,7 +180,9 @@ export function HoverInfo({ node, children, onOpenFile, className, rootId, onRes
     timer.current = window.setTimeout(() => {
       const r = ref.current?.getBoundingClientRect();
       if (r) {
-        const up = r.bottom > window.innerHeight * 0.6;
+        // Nach oben öffnen, wenn darunter kein Platz für das Popover ist
+        const below = window.innerHeight - r.bottom;
+        const up = below < 360 && r.top > below;
         setPos({ left: Math.max(8, Math.min(r.left, window.innerWidth - 440)), top: up ? r.top - 6 : r.bottom + 6, up });
       }
       setOpen(true);
@@ -191,11 +194,15 @@ export function HoverInfo({ node, children, onOpenFile, className, rootId, onRes
     <span ref={ref} className={`ag-hover ${className ?? ""}`} onMouseEnter={show} onMouseLeave={hide}>
       {children}
       <span className="ag-hover-i" aria-hidden="true"><Icon name="info" size={12} /></span>
-      {open && (
+      {open && createPortal(
+        // An <body> hängen: in der Agentenkarte liegt der Knoten in einer verschobenen/gezoomten Fläche
+        // (transform + overflow: hidden) – ein fixed-Popover würde dort abgeschnitten.
         <div className={`ag-pop ${pos.up ? "up" : ""}`} style={{ left: pos.left, top: pos.top }}
-          onMouseEnter={show} onMouseLeave={hide} onClick={(e) => e.stopPropagation()}>
+          onMouseEnter={show} onMouseLeave={hide} onClick={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}>
           <AgentInfo node={node} onOpenFile={onOpenFile} rootId={rootId} onRestart={onRestart} />
-        </div>
+        </div>,
+        document.body,
       )}
     </span>
   );

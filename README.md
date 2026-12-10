@@ -2,25 +2,13 @@
 
 **A calm, visual agent chat for the Antigravity CLI (`agy`) in VS Code – with a real overview of every agent at work.**
 
+![Levity: a team of subagents at work – live cards in the chat, agent map with messages on the right](media/screenshots/hero.gif)
+
 > **Preview.** Levity is young: expect rough edges, and please report them
 > (sidebar → bug icon, or **Levity: Report a Problem** – opens a GitHub issue with your versions filled in).
 >
 > Levity is an independent open-source project. It is **not affiliated with, endorsed by or sponsored by Google or Anthropic.**
 > "Antigravity" and "Gemini" are trademarks of Google LLC.
-
-![Levity: two subagents at work – live cards in the chat, agent map with messages on the right](media/screenshots/hero.gif)
-
-![Levity chat: file edit with diff, terminal command with exit badge, changed-files card](media/screenshots/chat-dark.png)
-
-<table>
-  <tr>
-    <td><img src="media/screenshots/chat-light.png" alt="The same chat in a light theme"></td>
-    <td><img src="media/screenshots/slash-menu.png" alt="Slash menu with Levity and agy commands"></td>
-  </tr>
-  <tr>
-    <td colspan="2"><img src="media/screenshots/catalog.png" alt="Plugins & MCP servers catalog"></td>
-  </tr>
-</table>
 
 ## Why Levity
 
@@ -33,6 +21,26 @@ Levity makes it visible:
 - **Goal mode** (`/goal`): a goal bar with status, running time and pause / continue / end.
 - **Teamwork** (`/teamwork`) and **swarm** (`/swarm`) views: members, their status and model, and the swarm's message board.
   *Experimental – see below.*
+
+Hover any agent – in the chat or on the map – to see its model, its brief and its definition, and to restart it with another model:
+
+![Hovering agent cards: model, restart options, agent definition and brief](media/screenshots/agents-hover.gif)
+
+## Screenshots
+
+<table>
+  <tr>
+    <td><img src="media/screenshots/chat-dark.png" alt="Chat with a side-by-side diff, terminal output with exit badge and changed-files card"></td>
+    <td><img src="media/screenshots/chat-light.png" alt="The same chat in a light theme"></td>
+  </tr>
+  <tr>
+    <td><img src="media/screenshots/agent-map.png" alt="Agent map with a nested team of subagents"></td>
+    <td><img src="media/screenshots/slash-menu.png" alt="Slash menu with Levity and agy commands"></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="media/screenshots/catalog.png" alt="Plugins & MCP servers catalog"></td>
+  </tr>
+</table>
 
 ## Everything else
 
