@@ -3,7 +3,7 @@
   "displayName": "Levity",
   "description": "%ext.description%",
   "version": "0.2.0",
-  "publisher": "levity-dev",
+  "publisher": "Levity",
   "license": "MIT",
   "repository": {
     "type": "git",
