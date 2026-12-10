@@ -1,0 +1,32 @@
+# Baut Levity und veröffentlicht es auf Open VSX.
+# Start: GitHub → Actions → "Publish to Open VSX" → "Run workflow".
+# Voraussetzung: Repository-Secret OVSX_PAT (Zugriffs-Token von open-vsx.org).
+name: Publish to Open VSX
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run package
+      - name: Namespace anlegen (falls noch nicht vorhanden)
+        run: npx ovsx create-namespace "$(node -p "require('./package.json').publisher")" || echo "Namespace existiert bereits."
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+      - name: Veröffentlichen
+        run: npx ovsx publish levity-*.vsix
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
