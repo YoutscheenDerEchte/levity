@@ -1,0 +1,373 @@
+// Typisierte Nachrichten zwischen Extension-Host und den Webviews.
+// Wird von beiden Seiten importiert – nur Typen, kein Laufzeitcode mit vscode-Abhängigkeit.
+
+// ---------- ACP-Datentypen (so, wie agy 1.5.x sie sendet; siehe docs/acp-capabilities.md) ----------
+
+export interface ConfigSelectOption { value: string; name: string; description?: string }
+export interface ConfigOption {
+  id: string;
+  name: string;
+  category?: string;
+  type: "select";
+  currentValue: string;
+  options: ConfigSelectOption[];
+}
+
+export interface ToolCallContentText { type: "content"; content: { type: "text"; text: string } }
+export interface ToolCallContentDiff { type: "diff"; path: string; oldText?: string | null; newText: string }
+export type ToolCallContent = ToolCallContentText | ToolCallContentDiff | { type: string; [k: string]: unknown };
+
+export type ToolStatus = "pending" | "in_progress" | "completed" | "failed";
+
+export interface ToolCall {
+  toolCallId: string;
+  name?: string;
+  kind?: string; // read | edit | delete | move | search | execute | think | fetch | other
+  title?: string;
+  status?: ToolStatus;
+  rawInput?: unknown;
+  rawOutput?: unknown;
+  locations?: { path: string; line?: number }[];
+  content?: ToolCallContent[];
+}
+
+export interface AvailableCommand { name: string; description?: string; input?: { hint?: string } | null }
+
+export type SessionUpdate =
+  | { sessionUpdate: "agent_message_chunk"; content: { type: string; text?: string } }
+  | { sessionUpdate: "agent_thought_chunk"; content: { type: string; text?: string } }
+  | { sessionUpdate: "user_message_chunk"; content: { type: string; text?: string } }
+  | ({ sessionUpdate: "tool_call" } & ToolCall)
+  | ({ sessionUpdate: "tool_call_update" } & ToolCall)
+  | { sessionUpdate: "plan"; entries: { content: string; status: string; priority?: string }[] }
+  | { sessionUpdate: "usage_update"; used: number; size: number }
+  | { sessionUpdate: "available_commands_update"; availableCommands: AvailableCommand[] }
+  | { sessionUpdate: "config_option_update"; configOptions: ConfigOption[] }
+  | { sessionUpdate: "current_mode_update"; currentModeId: string }
+  | { sessionUpdate: "session_info_update"; title?: string }
+  | { sessionUpdate: string; [k: string]: unknown };
+
+export interface PermissionOption { optionId: string; name: string; kind: string }
+
+export interface PromptUsage {
+  inputTokens?: number;
+  outputTokens?: number;
+  cachedReadTokens?: number;
+  thoughtTokens?: number;
+  totalTokens?: number;
+}
+
+// ---------- Agenten-Struktur (aus agy's brain-Ordner, siehe src/agents/brain.ts) ----------
+
+export type AgentState = "running" | "idle" | "done" | "failed" | "killed" | "unknown";
+
+export interface AgentStep {
+  index: number;
+  kind: "tool" | "text" | "result" | "message" | "system";
+  at?: string;
+  text?: string;
+  tool?: string;
+  args?: Record<string, unknown>;
+}
+
+export interface AgentMessage {
+  id: string;
+  from: string;
+  to: string;
+  title?: string;
+  text: string;
+  at: string;
+}
+
+export interface AgentDefinition {
+  source: "custom" | "builtin";
+  name: string;
+  path?: string;
+  description?: string;
+  markdown: string;
+}
+
+export interface AgentNode {
+  id: string;
+  parentId: string | null; // null = Hauptagent der Sitzung
+  toolCallId?: string; // invoke_subagent-Aufruf, der ihn gestartet hat
+  typeName: string;
+  role: string;
+  state: AgentState;
+  rawState?: string;
+  prompt?: string; // Auftrag vom Elternagenten
+  startedAt?: string;
+  lastActivityAt?: string;
+  model?: string; // tatsächlich genutztes Modell (aus dem Transcript)
+  requestedModel?: string; // Model-Wert des invoke_subagent-Aufrufs (inherit/flash_lite/flash/pro)
+  workspaceMode?: string; // Workspace-Wert des invoke_subagent-Aufrufs (inherit/branch/share)
+  replacedBy?: { id: string; model: string }; // durch Levity mit anderem Modell neu gestartet
+  tokens: { input: number; output: number; cache: number };
+  stepCount: number;
+  steps: AgentStep[]; // die letzten Schritte
+  messages: AgentMessage[]; // an diesen Agenten zugestellte Nachrichten
+  definition?: AgentDefinition;
+}
+
+/** Ob die Agenten-Ansichten (aus dem undokumentierten brain-Ordner) mit dieser agy-Version funktionieren. */
+export interface AgentSupport {
+  status: "ok" | "untested" | "unavailable";
+  testedWith: string;
+  agyVersion?: string;
+  reason?: string;
+}
+
+// ---------- Schwarm (/swarm), siehe src/agents/swarm.ts ----------
+
+export interface SwarmPost {
+  seq: number;
+  agent: string;
+  text: string;
+  time?: string;
+  kind?: string; // "brief" = Auftrag beim Hinzufügen
+  channel?: string;
+  done: boolean; // enthält "[done]"
+  mentions: string[];
+}
+
+export interface SwarmMember {
+  name: string;
+  role: string; // coordinator | worker
+  conversationId?: string;
+  model?: string;
+  phase?: string;
+  killed: boolean;
+  activity: "working" | "waiting" | "stopped";
+  lastActiveAt?: string;
+  posts: number;
+  done: boolean;
+  task?: string; // aus plan.json
+}
+
+export interface SwarmState {
+  id: string;
+  title?: string;
+  createdAt?: string;
+  members: SwarmMember[];
+  board: SwarmPost[]; // die letzten Beiträge
+  totalPosts: number;
+  goal?: { title: string; line?: string };
+  threads: { id: string; title: string; goal?: string; tasks: string[] }[];
+}
+
+// ---------- Kontext-Leiste, Bilder, Änderungen ----------
+
+/** Was im zuletzt aktiven Editor offen ist (für die Kontext-Chips über dem Eingabefeld). */
+export interface EditorContext {
+  path: string;
+  rel: string;
+  languageId: string;
+  selection?: { startLine: number; endLine: number; text: string };
+  problems: { line: number; severity: "error" | "warning"; message: string }[];
+}
+
+export interface ImageAttachment { mimeType: string; data: string; name?: string } // data = Base64 ohne Präfix
+
+/** Was zusätzlich zum Text mitgeschickt wird. */
+export interface PromptExtras {
+  file?: boolean;
+  selection?: boolean;
+  problems?: boolean;
+  images?: ImageAttachment[];
+}
+
+export interface ChangedFile {
+  path: string;
+  rel: string;
+  status: "added" | "modified" | "deleted";
+  added: number;
+  removed: number;
+  undoable: boolean; // Ausgangsstand bekannt?
+}
+export interface ChangeSet { id: string; files: ChangedFile[] }
+
+// ---------- Chat-Webview ----------
+
+export interface ChatInit {
+  sessionId: string | null; // null = Sitzung wird gerade angelegt
+  title: string;
+  configOptions: ConfigOption[];
+  locale: string;
+  resumed: boolean;
+}
+
+export type HostToChat =
+  | { type: "init"; init: ChatInit }
+  | { type: "session"; sessionId: string; configOptions: ConfigOption[] }
+  | { type: "update"; update: SessionUpdate }
+  | { type: "permission"; requestId: number; toolCall: ToolCall; options: PermissionOption[] }
+  | { type: "permissionResolved"; requestId: number }
+  | { type: "turnStart" }
+  | { type: "turnEnd"; stopReason: string; usage?: PromptUsage }
+  | { type: "replayDone" }
+  | { type: "error"; message: string }
+  | { type: "insertText"; text: string; mentions?: Mention[] }
+  | { type: "files"; requestId: number; files: Mention[] }
+  | { type: "agents"; nodes: AgentNode[] }
+  | { type: "swarm"; swarm: SwarmState | null }
+  | { type: "agentSupport"; support: AgentSupport }
+  | { type: "controlPrompt"; text: string } // von Levity selbst an den Hauptagenten gesendet
+  | { type: "editorContext"; ctx: EditorContext | null }
+  | { type: "quota"; groups: UsageGroup[] }
+  | { type: "changes"; set: ChangeSet }
+  | { type: "changesUndone"; setId: string; paths: string[] }
+  | { type: "prompts"; list: SavedPrompt[] }
+  | { type: "requestExport" } // Webview soll den Verlauf als Markdown liefern
+  | ThemeMessage;
+
+/** Gespeicherte Vorlage aus der Prompt-Bibliothek. */
+export interface SavedPrompt { id: string; name: string; text: string }
+
+/** Akzentfarbe (Einstellung levity.accent) – geht an alle Webviews. */
+export interface ThemeMessage { type: "theme"; brand: string; brand2: string }
+
+export type HostToAgentMap =
+  | { type: "init"; title: string; locale: string }
+  | { type: "agents"; nodes: AgentNode[]; title: string }
+  | { type: "agentSupport"; support: AgentSupport }
+  | ThemeMessage;
+
+export type AgentMapToHost =
+  | { type: "ready" }
+  | { type: "openLink"; href: string }
+  | { type: "openDefinition"; path: string }
+  | { type: "restartSubagent"; agentId: string; model: SubagentModel };
+
+/** Erlaubte Model-Werte von invoke_subagent (agy 1.5.27). */
+export type SubagentModel = "inherit" | "flash_lite" | "flash" | "pro";
+
+/** Eine per @ erwähnte Datei: `rel` steht im Text, `path` ist der absolute Pfad. */
+export interface Mention { rel: string; path: string }
+
+export type ChatToHost =
+  | { type: "ready" }
+  | { type: "prompt"; text: string; mentions?: Mention[]; extras?: PromptExtras; switchModel?: { configId: string; value: string } }
+  | { type: "findFiles"; requestId: number; query: string }
+  | { type: "cancel" }
+  | { type: "permissionResponse"; requestId: number; optionId: string | null }
+  | { type: "setConfig"; configId: string; value: string }
+  | { type: "openLink"; href: string }
+  | { type: "showDiff"; path: string; oldText?: string | null; newText: string }
+  | { type: "openAgentMap" }
+  | { type: "openDefinition"; path: string }
+  | { type: "restartSubagent"; agentId: string; model: SubagentModel }
+  | { type: "showChange"; setId: string; path: string }
+  | { type: "undoChanges"; setId: string; paths?: string[] } // ohne paths = alle
+  | { type: "forkSession" }
+  | { type: "exportMarkdown"; markdown: string }
+  | { type: "savePrompt"; text: string }
+  | { type: "deletePrompt"; id: string }
+  | { type: "showCommandLog" }
+  | { type: "runCommand"; command: LevityCommandId };
+
+/** Befehle, die das Slash-Menü im Host auslösen darf. */
+export type LevityCommandId = "levity.newSession" | "levity.manageMcp" | "levity.whatsNew" | "levity.login" | "levity.refresh" | "levity.openSettings" | "levity.showUsage";
+
+// ---------- Sidebar-Webview ----------
+
+export interface UsageBucket {
+  id: string;
+  name: string;
+  window: string; // "5h" | "weekly"
+  remainingFraction: number; // 0..1
+  resetTime?: string;
+  disabled?: boolean;
+  description?: string;
+}
+export interface UsageGroup { name: string; description?: string; buckets: UsageBucket[] }
+
+export interface SessionListItem {
+  sessionId: string;
+  title: string;
+  cwd?: string;
+  updatedAt?: string;
+  open: boolean; // als Tab geöffnet
+  busy: boolean; // Turn läuft gerade
+  agents?: number; // laufende Unteragenten
+}
+
+export interface AgyStatus {
+  found: boolean;
+  path?: string;
+  version?: string;
+  error?: string;
+}
+
+/** Einstiegs-Assistent: was fehlt noch, bis Levity arbeiten kann? */
+export type SetupStep = "install" | "update" | "login" | "ready";
+export interface SetupInfo {
+  step: SetupStep;
+  installCommand: string;
+  minVersion: string;
+  outdatedVersion?: string; // gefundene, zu alte Version
+  loginError?: string; // Fehlertext, an dem die fehlende Anmeldung erkannt wurde
+  waiting?: "install" | "update" | "login"; // Levity wartet auf das Ende des Terminal-Schritts
+}
+
+// ---------- Werkzeuge: MCP-Server, Plugins, Zeitpläne ----------
+
+export interface McpServerInfo { name: string; type: "stdio" | "http"; target: string; disabled: boolean }
+export interface PluginInfo { name: string; enabled: boolean; version?: string; source?: string; skills: string[] }
+export interface ScheduleInfo {
+  id: string;
+  name: string;
+  description?: string;
+  cron: string;
+  timeZone?: string;
+  prompt: string;
+  reuse: boolean;
+  path: string;
+}
+export interface ToolsState {
+  mcp: McpServerInfo[];
+  plugins: PluginInfo[];
+  schedules: ScheduleInfo[];
+  pluginsError?: string;
+  busy?: string; // Name des Eintrags, an dem gerade gearbeitet wird
+}
+
+export interface SidebarState {
+  agy: AgyStatus;
+  setup: SetupInfo;
+  tier?: string;
+  usage?: UsageGroup[];
+  usageError?: string;
+  sessions: SessionListItem[];
+  sessionsError?: string;
+  workspaceCwd?: string;
+  loading: boolean;
+  locale: string;
+  tools?: ToolsState;
+}
+
+export type HostToSidebar = { type: "state"; state: SidebarState } | ThemeMessage;
+
+export type SidebarToHost =
+  | { type: "ready" }
+  | { type: "newSession" }
+  | { type: "openSession"; sessionId: string; title: string }
+  | { type: "renameSession"; sessionId: string; title: string }
+  | { type: "deleteSession"; sessionId: string; title: string }
+  | { type: "refresh" }
+  | { type: "login" }
+  | { type: "openSettings" }
+  | { type: "installHelp" }
+  | { type: "runInstall" }
+  | { type: "runUpdate" }
+  | { type: "copy"; text: string }
+  | { type: "sponsor" }
+  | { type: "mcpToggle"; name: string; enable: boolean }
+  | { type: "mcpAdd" }
+  | { type: "mcpRemove"; name: string }
+  | { type: "pluginToggle"; name: string; enable: boolean }
+  | { type: "pluginInstall" }
+  | { type: "pluginRemove"; name: string }
+  | { type: "scheduleNew" }
+  | { type: "scheduleOpen"; path: string }
+  | { type: "scheduleRemove"; id: string; name: string }
+  | { type: "whatsNew" };

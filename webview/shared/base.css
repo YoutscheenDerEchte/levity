@@ -1,0 +1,68 @@
+/* Grundlage: ausschließlich VS-Code-Theme-Variablen, damit Hell, Dunkel und Hoher Kontrast stimmen. */
+:root {
+  --lv-fg: var(--vscode-foreground);
+  --lv-muted: var(--vscode-descriptionForeground);
+  --lv-bg: var(--vscode-editor-background);
+  --lv-side-bg: var(--vscode-sideBar-background);
+  --lv-border: var(--vscode-widget-border, var(--vscode-panel-border, rgba(128,128,128,.25)));
+  --lv-subtle: color-mix(in srgb, var(--vscode-foreground) 6%, transparent);
+  --lv-subtle-2: color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
+  --lv-accent: var(--vscode-focusBorder);
+  --lv-link: var(--vscode-textLink-foreground);
+  --lv-ok: var(--vscode-testing-iconPassed, #3fb950);
+  --lv-err: var(--vscode-testing-iconFailed, #f85149);
+  --lv-warn: var(--vscode-editorWarning-foreground, #d29922);
+  --lv-brand: #8b7cf6;
+  --lv-brand-2: #5ec8e5;
+  --lv-radius: 8px;
+  --lv-mono: var(--vscode-editor-font-family, ui-monospace, Consolas, monospace);
+  --lv-font: var(--vscode-font-family);
+}
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; padding: 0; }
+body {
+  color: var(--lv-fg);
+  font-family: var(--lv-font);
+  font-size: var(--vscode-font-size, 13px);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+button { font: inherit; color: inherit; }
+.lv-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  border: none; background: transparent; cursor: pointer;
+  padding: 4px 8px; border-radius: 6px; color: var(--lv-fg);
+}
+.lv-btn:hover { background: var(--vscode-toolbar-hoverBackground, var(--lv-subtle-2)); }
+.lv-btn:focus-visible { outline: 1px solid var(--lv-accent); outline-offset: 1px; }
+.lv-btn.primary {
+  background: var(--vscode-button-background); color: var(--vscode-button-foreground);
+}
+.lv-btn.primary:hover { background: var(--vscode-button-hoverBackground); }
+.lv-btn.secondary {
+  background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground);
+}
+.lv-btn.secondary:hover { background: var(--vscode-button-secondaryHoverBackground); }
+
+.lv-muted { color: var(--lv-muted); }
+.lv-mono { font-family: var(--lv-mono); font-size: var(--vscode-editor-font-size, 12px); }
+
+.lv-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 1px 8px; border-radius: 999px;
+  background: var(--lv-subtle-2); font-size: 11px; white-space: nowrap;
+}
+
+.lv-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--lv-muted); }
+.lv-dot.ok { background: var(--lv-ok); }
+.lv-dot.err { background: var(--lv-err); }
+.lv-dot.run { background: var(--lv-brand); animation: lv-pulse 1.2s ease-in-out infinite; }
+
+@keyframes lv-pulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.8); } }
+@keyframes lv-fade-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--vscode-scrollbarSlider-background); border-radius: 5px; }
+::-webkit-scrollbar-thumb:hover { background: var(--vscode-scrollbarSlider-hoverBackground); }

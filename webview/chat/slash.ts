@@ -1,0 +1,113 @@
+// Slash-Menü: Levity-eigene Befehle + agy-Befehle + gespeicherte Vorlagen, mit Suchfilter und
+// Vervollständigung von Argumenten (z. B. "/model fla" → Modelle). Reine Logik, ohne DOM (testbar).
+import type { AvailableCommand, ConfigOption, SavedPrompt } from "../../src/shared/protocol";
+
+export type SlashGroup = "levity" | "agy" | "prompt";
+
+export interface SlashItem {
+  key: string;
+  name: string; // ohne "/"
+  description: string;
+  group: SlashGroup;
+  hint?: string; // Argument-Hinweis, z. B. "<model>"
+  argOption?: string; // configId, dessen Werte als Argument vervollständigt werden
+  needsArg?: boolean; // ohne Argument nur vervollständigen, nicht ausführen
+  promptText?: string; // für Vorlagen
+}
+
+/** Levity-Befehle (Beschreibungen sind i18n-Schlüssel). */
+export const LEVITY_COMMANDS: Omit<SlashItem, "key" | "group">[] = [
+  { name: "help", description: "Show all commands" },
+  { name: "new", description: "Start a new session" },
+  { name: "fork", description: "Branch session: open a copy of this conversation in a new tab" },
+  { name: "model", description: "Choose the model", hint: "<model>", argOption: "model" },
+  { name: "mode", description: "Choose the mode (default, accept edits, auto, plan)", hint: "<mode>", argOption: "mode" },
+  { name: "effort", description: "Choose how much the model thinks", hint: "<level>", argOption: "thought_level" },
+  { name: "export", description: "Export the chat as Markdown" },
+  { name: "log", description: "Show the commands agy ran in this session" },
+  { name: "agents", description: "Open the agent map" },
+  { name: "changes", description: "Undo the last changes agy made to files" },
+  { name: "prompts", description: "Open the prompt library" },
+  { name: "save", description: "Save text as a reusable prompt", hint: "<text>", needsArg: true },
+  { name: "queue", description: "Clear the queued messages" },
+  { name: "stop", description: "Stop the current answer" },
+  { name: "usage", description: "Show account and usage" },
+  { name: "mcp", description: "Manage MCP servers and plugins" },
+
+  { name: "login", description: "Sign in to agy" },
+  { name: "settings", description: "Open the Levity settings" },
+  { name: "whatsnew", description: "What's new in Levity" },
+];
+
+export function buildSlashItems(agy: AvailableCommand[], prompts: SavedPrompt[]): SlashItem[] {
+  const levity: SlashItem[] = LEVITY_COMMANDS.map((c) => ({ ...c, key: `levity:${c.name}`, group: "levity" }));
+  const agyItems: SlashItem[] = agy.map((c) => ({
+    key: `agy:${c.name}`, name: c.name, description: c.description ?? "", group: "agy",
+    hint: c.input?.hint || undefined, needsArg: !!c.input,
+  }));
+  const promptItems: SlashItem[] = prompts.map((p) => ({
+    key: `prompt:${p.id}`, name: p.name.replace(/\s+/g, "-").toLowerCase(), description: p.text.replace(/\s+/g, " ").slice(0, 90),
+    group: "prompt", promptText: p.text,
+  }));
+  return [...levity, ...agyItems, ...promptItems];
+}
+
+/** "/name arg…" am Textanfang zerlegen. */
+export function parseSlash(text: string): { name: string; arg: string; hasSpace: boolean } | null {
+  const m = /^\/(\S*)(\s+([\s\S]*))?$/.exec(text);
+  if (!m) return null;
+  return { name: m[1], arg: (m[3] ?? "").trimStart(), hasSpace: m[2] !== undefined };
+}
+
+function subsequence(needle: string, hay: string): boolean {
+  let i = 0;
+  for (const ch of hay) if (ch === needle[i]) i++;
+  return i === needle.length;
+}
+
+/** Treffer bewerten: Name beginnt mit > Name enthält > Beschreibung enthält > Buchstabenfolge. */
+export function scoreSlash(item: SlashItem, query: string): number {
+  const q = query.toLowerCase();
+  if (!q) return 1;
+  const name = item.name.toLowerCase();
+  if (name === q) return 100;
+  if (name.startsWith(q)) return 80 - Math.min(name.length - q.length, 20);
+  if (name.includes(q)) return 50;
+  if (item.description.toLowerCase().includes(q)) return 30;
+  if (subsequence(q, name)) return 20;
+  return 0;
+}
+
+const GROUP_ORDER: Record<SlashGroup, number> = { levity: 0, agy: 1, prompt: 2 };
+
+export function filterSlash(items: SlashItem[], query: string): SlashItem[] {
+  return items
+    .map((item, i) => ({ item, i, s: scoreSlash(item, query) }))
+    .filter((x) => x.s > 0)
+    .sort((a, b) => query
+      ? b.s - a.s || GROUP_ORDER[a.item.group] - GROUP_ORDER[b.item.group] || a.i - b.i
+      : GROUP_ORDER[a.item.group] - GROUP_ORDER[b.item.group] || a.i - b.i)
+    .map((x) => x.item);
+}
+
+/** Werte für Argument-Vervollständigung ("/model fla" → passende Modelle). */
+export function argChoices(item: SlashItem | undefined, options: ConfigOption[], arg: string): { value: string; name: string; description?: string; current: boolean }[] {
+  if (!item?.argOption) return [];
+  const opt = options.find((o) => o.id === item.argOption || o.category === item.argOption);
+  if (!opt) return [];
+  const q = arg.trim().toLowerCase();
+  return opt.options
+    .filter((o) => !q || o.name.toLowerCase().includes(q) || o.value.toLowerCase().includes(q))
+    .map((o) => ({ value: o.value, name: o.name, description: o.description, current: o.value === opt.currentValue }));
+}
+
+/** Argument direkt auflösen (exakter oder eindeutiger Treffer), z. B. bei Enter auf "/model pro". */
+export function resolveArg(item: SlashItem, options: ConfigOption[], arg: string): string | undefined {
+  const all = argChoices(item, options, "");
+  const q = arg.trim().toLowerCase();
+  if (!q) return undefined;
+  const exact = all.find((c) => c.value.toLowerCase() === q || c.name.toLowerCase() === q);
+  if (exact) return exact.value;
+  const hits = argChoices(item, options, arg);
+  return hits.length === 1 ? hits[0].value : undefined;
+}

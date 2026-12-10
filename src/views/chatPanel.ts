@@ -1,0 +1,347 @@
+// Ein Chat-Tab im Editorbereich = eine agy-Sitzung.
+import * as vscode from "vscode";
+import type { ChatToHost, ConfigOption, EditorContext, HostToChat, Mention, PermissionOption, PromptExtras, SavedPrompt, SessionUpdate, SubagentModel, ToolCall, UsageGroup } from "../shared/protocol";
+import { commandLogMarkdown, recordCommand, type CommandEntry } from "../shared/commandLog";
+import { isSubagentModel } from "../shared/restart";
+import { webviewHtml } from "./webviewHtml";
+import { baseName, parseFileLink, pathKey } from "../util/paths";
+import type { DiffContentProvider } from "../editor/diff";
+import { ChangeTracker, readSnapshot, restoreFile, type RecordedChange } from "../editor/changes";
+
+const FILE_EXCLUDES = "**/{node_modules,.git,dist,out,build,.next,.venv,__pycache__}/**";
+
+/** Dateien für das @-Menü: zuerst offene Editoren, dann Treffer aus dem Arbeitsbereich. */
+async function findFiles(query: string): Promise<Mention[]> {
+  const q = query.toLowerCase();
+  const out = new Map<string, Mention>();
+  const add = (uri: vscode.Uri) => {
+    if (uri.scheme !== "file") return;
+    const rel = vscode.workspace.asRelativePath(uri, false);
+    if (!q || rel.toLowerCase().includes(q)) out.set(uri.fsPath, { rel, path: uri.fsPath });
+  };
+  for (const tab of vscode.window.tabGroups.all.flatMap((g) => g.tabs)) {
+    const input = tab.input as { uri?: vscode.Uri } | undefined;
+    if (input?.uri) add(input.uri);
+  }
+  if (vscode.workspace.workspaceFolders?.length) {
+    const glob = q ? `**/*${query.replace(/[{}[\]*?]/g, "")}*` : "**/*";
+    for (const uri of await vscode.workspace.findFiles(glob, FILE_EXCLUDES, 60)) add(uri);
+    if (q && out.size < 10) {
+      // Treffer im Ordnerpfad (z. B. "src/vi")
+      for (const uri of await vscode.workspace.findFiles(`**/*${query.replace(/[{}[\]*?]/g, "")}*/**`, FILE_EXCLUDES, 40)) add(uri);
+    }
+  }
+  return [...out.values()]
+    .sort((a, b) => {
+      const an = a.rel.slice(a.rel.lastIndexOf("/") + 1).toLowerCase().startsWith(q) ? 0 : 1;
+      const bn = b.rel.slice(b.rel.lastIndexOf("/") + 1).toLowerCase().startsWith(q) ? 0 : 1;
+      return an - bn || a.rel.length - b.rel.length;
+    })
+    .slice(0, 12);
+}
+
+export interface ChatPanelHost {
+  prompt(panel: ChatPanel, text: string, mentions?: Mention[], extras?: PromptExtras): Promise<void>;
+  cancel(panel: ChatPanel): void;
+  setConfig(panel: ChatPanel, configId: string, value: string): Promise<void>;
+  disposed(panel: ChatPanel): void;
+  openAgentMap(panel: ChatPanel): void;
+  restartSubagent(panel: ChatPanel, agentId: string, model: SubagentModel): Promise<void>;
+  forkSession(panel: ChatPanel): Promise<void>;
+  editorContext(): EditorContext | null;
+  quotaGroups(): UsageGroup[] | undefined;
+  savedPrompts(): SavedPrompt[];
+  savePrompt(text: string): Promise<void>;
+  deletePrompt(id: string): Promise<void>;
+  accent(): { brand: string; brand2: string };
+  notify(panel: ChatPanel, message: string): void;
+  diff: DiffContentProvider;
+}
+
+type PermissionResult = { outcome: { outcome: "selected"; optionId: string } | { outcome: "cancelled" } };
+
+export class ChatPanel {
+  readonly panel: vscode.WebviewPanel;
+  sessionId: string | null = null;
+  title: string;
+  busy = false;
+  configOptions: ConfigOption[] = [];
+  private ready = false;
+  private queue: HostToChat[] = [];
+  private permissionSeq = 1;
+  private permissions = new Map<number, (r: PermissionResult) => void>();
+  private readonly disposables: vscode.Disposable[] = [];
+  private readonly changes = new ChangeTracker();
+  private changeSets = new Map<string, Map<string, RecordedChange>>();
+  private readonly commands = new Map<string, CommandEntry>();
+
+  constructor(
+    private readonly extensionUri: vscode.Uri,
+    private readonly host: ChatPanelHost,
+    title: string,
+    private readonly resumed: boolean,
+  ) {
+    this.title = title;
+    this.panel = vscode.window.createWebviewPanel("levity.chat", title, vscode.ViewColumn.Active, {
+      enableScripts: true,
+      retainContextWhenHidden: true,
+      localResourceRoots: [vscode.Uri.joinPath(extensionUri, "dist", "webview")],
+    });
+    this.panel.iconPath = vscode.Uri.joinPath(extensionUri, "media", "levity.svg");
+    this.panel.webview.html = webviewHtml(this.panel.webview, extensionUri, "chat", title);
+    this.panel.webview.onDidReceiveMessage((m: ChatToHost) => this.onMessage(m), null, this.disposables);
+    this.panel.onDidDispose(() => this.dispose(), null, this.disposables);
+  }
+
+  post(msg: HostToChat): void {
+    if (!this.ready) { this.queue.push(msg); return; }
+    void this.panel.webview.postMessage(msg);
+  }
+
+  attachSession(sessionId: string, configOptions: ConfigOption[]): void {
+    this.sessionId = sessionId;
+    this.configOptions = configOptions;
+    this.post({ type: "session", sessionId, configOptions });
+  }
+
+  setTitle(title: string): void {
+    this.title = title;
+    this.panel.title = title;
+  }
+
+  onUpdate(update: SessionUpdate): void {
+    if (update.sessionUpdate === "config_option_update") {
+      this.configOptions = (update as any).configOptions ?? this.configOptions;
+    }
+    if (this.busy) this.changes.observe(update); // nur eigene Antworten, nicht das Wiederladen
+    if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") recordCommand(this.commands, update as unknown as ToolCall);
+    this.post({ type: "update", update });
+  }
+
+  /** Antwort beginnt: Änderungsverfolgung frisch starten. */
+  beginTurn(): void {
+    this.changes.finish(() => ""); // Reste verwerfen
+  }
+
+  /** Antwort endet: geänderte Dateien als Karte zeigen. */
+  endTurn(): void {
+    const res = this.changes.finish((f) => vscode.workspace.asRelativePath(f, false));
+    if (!res) return;
+    this.changeSets.set(res.set.id, res.records);
+    this.post({ type: "changes", set: res.set });
+  }
+
+  private async showChange(setId: string, file: string): Promise<void> {
+    const rec = this.changeSets.get(setId)?.get(pathKey(file));
+    if (!rec) return;
+    await this.host.diff.show(rec.file, rec.before ?? null, rec.after ?? "");
+  }
+
+  private async undoChanges(setId: string, paths?: string[]): Promise<void> {
+    const set = this.changeSets.get(setId);
+    if (!set) return;
+    const keys = paths ? paths.map(pathKey) : [...set.keys()];
+    const recs = keys.map((k) => set.get(k)).filter((r): r is RecordedChange => !!r && r.before !== undefined);
+    if (!recs.length) return;
+    // Seitdem erneut geändert? Dann ausdrücklich warnen.
+    const changedSince = recs.filter((r) => readSnapshot(r.file) !== r.after).map((r) => baseName(r.file));
+    const ok = vscode.l10n.t("Undo");
+    const detail = [
+      recs.map((r) => `• ${vscode.workspace.asRelativePath(r.file, false)}`).join("\n"),
+      changedSince.length ? vscode.l10n.t("Changed again since then and will be overwritten: {0}", changedSince.join(", ")) : "",
+    ].filter(Boolean).join("\n\n");
+    const answer = await vscode.window.showWarningMessage(
+      recs.length === 1
+        ? vscode.l10n.t("Undo the changes to {0}?", baseName(recs[0].file))
+        : vscode.l10n.t("Undo the changes to {0} files?", recs.length),
+      { modal: true, detail }, ok);
+    if (answer !== ok) return;
+    const done: string[] = [];
+    for (const r of recs) {
+      try {
+        restoreFile(r.file, r.before as string | null);
+        done.push(r.file);
+      } catch (e) {
+        void vscode.window.showErrorMessage(vscode.l10n.t("Could not restore {0}: {1}", baseName(r.file), String((e as Error)?.message ?? e)));
+      }
+    }
+    if (done.length) this.post({ type: "changesUndone", setId, paths: done });
+  }
+
+  /** Vom Agenten angefragte Erlaubnis → Karte im Chat, Antwort abwarten. */
+  requestPermission(toolCall: ToolCall, options: PermissionOption[]): Promise<PermissionResult> {
+    const requestId = this.permissionSeq++;
+    this.post({ type: "permission", requestId, toolCall, options });
+    if (!this.panel.visible) this.panel.reveal(undefined, true);
+    if (!vscode.window.state.focused) this.host.notify(this, vscode.l10n.t("agy needs your permission in \"{0}\".", this.title));
+    return new Promise((resolve) => this.permissions.set(requestId, resolve));
+  }
+
+  cancelPendingPermissions(): void {
+    for (const [id, resolve] of this.permissions) {
+      resolve({ outcome: { outcome: "cancelled" } });
+      this.post({ type: "permissionResolved", requestId: id });
+    }
+    this.permissions.clear();
+  }
+
+  reveal(): void { this.panel.reveal(); }
+
+  /** Befehlsprotokoll als Markdown-Dokument öffnen. */
+  async showCommandLog(): Promise<void> {
+    const md = commandLogMarkdown(this.title, [...this.commands.values()].sort((a, b) => a.at - b.at), {
+      heading: vscode.l10n.t("Command log"),
+      empty: vscode.l10n.t("No commands have run in this session yet."),
+      exit: vscode.l10n.t("exit code"),
+      failed: vscode.l10n.t("failed"),
+    });
+    const doc = await vscode.workspace.openTextDocument({ language: "markdown", content: md });
+    await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, preview: true });
+  }
+
+  /** Verlauf als Markdown speichern (die Webview baut den Text). */
+  requestExport(): void {
+    this.reveal();
+    this.post({ type: "requestExport" });
+  }
+
+  private async saveMarkdown(markdown: string): Promise<void> {
+    const safe = this.title.replace(/[\\/:*?"<>|]+/g, "-").trim() || "levity-chat";
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
+    const uri = await vscode.window.showSaveDialog({
+      defaultUri: folder ? vscode.Uri.joinPath(folder, `${safe}.md`) : undefined,
+      filters: { Markdown: ["md"] },
+      saveLabel: vscode.l10n.t("Export"),
+    });
+    if (!uri) return;
+    await vscode.workspace.fs.writeFile(uri, Buffer.from(markdown, "utf8"));
+    const open = vscode.l10n.t("Open");
+    if (await vscode.window.showInformationMessage(vscode.l10n.t("Chat exported to {0}", vscode.workspace.asRelativePath(uri, false)), open) === open) {
+      await vscode.window.showTextDocument(uri);
+    }
+  }
+
+  insertText(text: string, mentions?: Mention[]): void {
+    this.reveal();
+    this.post({ type: "insertText", text, mentions });
+  }
+
+  private async onMessage(m: ChatToHost): Promise<void> {
+    switch (m.type) {
+      case "ready":
+        this.ready = true;
+        void this.panel.webview.postMessage({
+          type: "init",
+          init: {
+            sessionId: this.sessionId,
+            title: this.title,
+            configOptions: this.configOptions,
+            locale: vscode.env.language,
+            resumed: this.resumed,
+          },
+        } satisfies HostToChat);
+        for (const q of this.queue.splice(0)) void this.panel.webview.postMessage(q);
+        this.post({ type: "editorContext", ctx: this.host.editorContext() });
+        { const groups = this.host.quotaGroups(); if (groups) this.post({ type: "quota", groups }); }
+        this.post({ type: "prompts", list: this.host.savedPrompts() });
+        this.post({ type: "theme", ...this.host.accent() });
+        break;
+      case "exportMarkdown":
+        await this.saveMarkdown(m.markdown);
+        break;
+      case "savePrompt":
+        await this.host.savePrompt(m.text);
+        break;
+      case "deletePrompt":
+        await this.host.deletePrompt(m.id);
+        break;
+      case "showCommandLog":
+        await this.showCommandLog();
+        break;
+      case "runCommand":
+        switch (m.command) {
+          case "levity.openSettings": await vscode.commands.executeCommand("workbench.action.openSettings", "levity"); break;
+          case "levity.showUsage": await vscode.commands.executeCommand("levity.sidebar.focus"); break;
+          case "levity.newSession": case "levity.manageMcp": case "levity.whatsNew": case "levity.login": case "levity.refresh":
+            await vscode.commands.executeCommand(m.command);
+            break;
+        }
+        break;
+      case "prompt":
+        if (m.switchModel) await this.host.setConfig(this, m.switchModel.configId, m.switchModel.value);
+        await this.host.prompt(this, m.text, m.mentions, m.extras);
+        break;
+      case "showChange":
+        await this.showChange(m.setId, m.path);
+        break;
+      case "undoChanges":
+        await this.undoChanges(m.setId, m.paths);
+        break;
+      case "forkSession":
+        await this.host.forkSession(this);
+        break;
+      case "findFiles":
+        this.post({ type: "files", requestId: m.requestId, files: await findFiles(m.query) });
+        break;
+      case "cancel":
+        this.host.cancel(this);
+        break;
+      case "permissionResponse": {
+        const resolve = this.permissions.get(m.requestId);
+        if (resolve) {
+          this.permissions.delete(m.requestId);
+          resolve(m.optionId
+            ? { outcome: { outcome: "selected", optionId: m.optionId } }
+            : { outcome: { outcome: "cancelled" } });
+          this.post({ type: "permissionResolved", requestId: m.requestId });
+        }
+        break;
+      }
+      case "setConfig":
+        await this.host.setConfig(this, m.configId, m.value);
+        break;
+      case "openLink":
+        await this.openLink(m.href);
+        break;
+      case "showDiff":
+        await this.host.diff.show(m.path, m.oldText, m.newText);
+        break;
+      case "openAgentMap":
+        this.host.openAgentMap(this);
+        break;
+      case "openDefinition":
+        await this.openLink(m.path);
+        break;
+      case "restartSubagent":
+        if (isSubagentModel(m.model)) await this.host.restartSubagent(this, m.agentId, m.model);
+        break;
+    }
+  }
+
+  openLinkPublic(href: string): Promise<void> { return this.openLink(href); }
+
+  private async openLink(href: string): Promise<void> {
+    if (/^https?:/i.test(href)) {
+      await vscode.env.openExternal(vscode.Uri.parse(href));
+      return;
+    }
+    const { path, line } = parseFileLink(href);
+    try {
+      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(path));
+      const editor = await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, preview: true });
+      if (line) {
+        const pos = new vscode.Position(Math.max(0, line - 1), 0);
+        editor.selection = new vscode.Selection(pos, pos);
+        editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter);
+      }
+    } catch {
+      void vscode.window.showWarningMessage(vscode.l10n.t("Could not open {0}", path));
+    }
+  }
+
+  private dispose(): void {
+    this.cancelPendingPermissions();
+    this.host.disposed(this);
+    for (const d of this.disposables) d.dispose();
+  }
+}

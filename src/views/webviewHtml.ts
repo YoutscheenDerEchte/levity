@@ -1,0 +1,33 @@
+import * as vscode from "vscode";
+import fs from "node:fs";
+import crypto from "node:crypto";
+
+/** Baut das HTML-Gerüst für eine Webview mit strenger CSP. `entry` = "sidebar" | "chat". */
+export function webviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri, entry: string, title: string): string {
+  const base = vscode.Uri.joinPath(extensionUri, "dist", "webview");
+  const script = webview.asWebviewUri(vscode.Uri.joinPath(base, `${entry}.js`));
+  const cssPath = vscode.Uri.joinPath(base, `${entry}.css`);
+  const css = fs.existsSync(cssPath.fsPath) ? webview.asWebviewUri(cssPath) : undefined;
+  const nonce = crypto.randomBytes(16).toString("base64");
+  const csp = [
+    "default-src 'none'",
+    `style-src ${webview.cspSource} 'unsafe-inline'`,
+    `script-src 'nonce-${nonce}' ${webview.cspSource}`,
+    `font-src ${webview.cspSource}`,
+    `img-src ${webview.cspSource} https: data:`,
+  ].join("; ");
+  return `<!DOCTYPE html>
+<html lang="${vscode.env.language}">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="${csp}">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>${title}</title>
+${css ? `<link rel="stylesheet" href="${css}">` : ""}
+</head>
+<body>
+<div id="root"></div>
+<script type="module" nonce="${nonce}" src="${script}"></script>
+</body>
+</html>`;
+}

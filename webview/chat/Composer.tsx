@@ -1,0 +1,494 @@
+// Eingabefeld unten: mehrzeilig, Slash-Befehle, @-Dateien, Modell/Modus/Denkstufe, Senden/Stopp, Einreihen,
+// Kontext-Leiste (aktive Datei, Auswahl, Probleme), Bilder per Einfügen/Ziehen, Verzweigen.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { AvailableCommand, ChatToHost, ConfigOption, EditorContext, HostToChat, ImageAttachment, Mention, PromptExtras, SavedPrompt } from "../../src/shared/protocol";
+import { argChoices, buildSlashItems, filterSlash, parseSlash, type SlashGroup, type SlashItem } from "./slash";
+import type { QueuedPrompt } from "./state";
+import { Icon } from "../shared/Icon";
+import { t } from "../shared/i18n";
+import { onHostMessage, post } from "../shared/vscode";
+
+interface Props {
+  busy: boolean;
+  disabled: boolean;
+  configOptions: ConfigOption[];
+  commands: AvailableCommand[];
+  context?: { used: number; size: number };
+  queued: number;
+  insert: { text: string; mentions?: Mention[]; n: number; replace?: boolean } | null;
+  onSend: (prompt: QueuedPrompt) => void;
+  editorContext: EditorContext | null;
+  onFork: () => void;
+  onStop: () => void;
+  onConfig: (configId: string, value: string) => void;
+  prompts: SavedPrompt[];
+  /** Levity-Befehl ausführen; false = nicht erledigt (Text bleibt stehen). */
+  onLocal: (name: string, arg: string) => boolean;
+  onSavePrompt: (text: string) => void;
+  onDeletePrompt: (id: string) => void;
+  openPrompts: number; // Zähler: Prompt-Bibliothek von außen öffnen (/prompts)
+}
+
+const GROUP_LABEL: Record<SlashGroup, string> = { levity: "Levity", agy: "agy", prompt: "Saved prompts" };
+
+/** Sucht ein "@wort" direkt vor dem Cursor. */
+function mentionAt(text: string, caret: number): { start: number; query: string } | null {
+  const m = /(^|\s)@([^\s@]*)$/.exec(text.slice(0, caret));
+  return m ? { start: caret - m[2].length - 1, query: m[2] } : null;
+}
+
+let fileReq = 0;
+
+const MAX_IMAGES = 5;
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+interface PendingImage extends ImageAttachment { id: number; url: string }
+let imageSeq = 0;
+
+function readImage(file: File): Promise<PendingImage> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => {
+      const url = String(r.result);
+      resolve({ id: ++imageSeq, url, mimeType: file.type, data: url.slice(url.indexOf(",") + 1), name: file.name });
+    };
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(file);
+  });
+}
+
+export function Composer(p: Props) {
+  const [text, setText] = useState("");
+  const [caret, setCaret] = useState(0);
+  const [menu, setMenu] = useState<string | null>(null); // geöffnete Auswahl (configId)
+  const [idx, setIdx] = useState(0);
+  const [mentions, setMentions] = useState<Mention[]>([]);
+  const [files, setFiles] = useState<{ query: string; list: Mention[] } | null>(null);
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const [ctxOn, setCtxOn] = useState({ file: true, selection: true, problems: false });
+  const [images, setImages] = useState<PendingImage[]>([]);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [slashDismissed, setSlashDismissed] = useState<string | null>(null);
+  const [library, setLibrary] = useState(false);
+  const [libQuery, setLibQuery] = useState("");
+  const slashList = useRef<HTMLUListElement>(null);
+  const ta = useRef<HTMLTextAreaElement>(null);
+  const pendingCaret = useRef<number | null>(null);
+  const lastReq = useRef(0);
+
+  // Dateitreffer vom Host
+  useEffect(() => onHostMessage<HostToChat>((m) => {
+    if (m.type === "files" && m.requestId === lastReq.current) {
+      setFiles((cur) => ({ query: cur?.query ?? "", list: m.files }));
+    }
+  }), []);
+
+  // Text von außen einfügen (z. B. "Auswahl zum Chat hinzufügen")
+  useEffect(() => {
+    if (!p.insert) return;
+    if (p.insert.replace) { setText(p.insert.text); pendingCaret.current = p.insert.text.length; setSlashDismissed(null); }
+    else setText((cur) => (cur ? cur.replace(/\s*$/, "\n") : "") + p.insert!.text);
+    if (p.insert.mentions?.length) setMentions((cur) => [...cur, ...p.insert!.mentions!]);
+    ta.current?.focus();
+  }, [p.insert?.n]);
+
+  // Höhe automatisch anpassen + Cursor nach Einfügen setzen
+  useLayoutEffect(() => {
+    const el = ta.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = Math.min(el.scrollHeight, 260) + "px";
+    if (pendingCaret.current !== null) {
+      el.setSelectionRange(pendingCaret.current, pendingCaret.current);
+      setCaret(pendingCaret.current);
+      pendingCaret.current = null;
+    }
+  }, [text]);
+
+  useEffect(() => { ta.current?.focus(); }, []);
+  useEffect(() => { if (p.openPrompts) { setLibrary(true); setLibQuery(""); } }, [p.openPrompts]);
+
+  // ---- Slash-Menü (am Anfang): Befehle, danach Argumente ----
+  const allSlash = useMemo(() => buildSlashItems(p.commands, p.prompts), [p.commands, p.prompts]);
+  const parsed = parseSlash(text);
+  const slashOpen = !!parsed && slashDismissed !== text;
+  const slash: SlashItem[] = useMemo(
+    () => (parsed && !parsed.hasSpace ? filterSlash(allSlash, parsed.name) : []),
+    [allSlash, parsed?.name, parsed?.hasSpace]);
+  const argItem = parsed?.hasSpace ? allSlash.find((i) => i.group === "levity" && i.name === parsed.name.toLowerCase()) : undefined;
+  const args = argItem ? argChoices(argItem, p.configOptions, parsed!.arg) : [];
+  const slashLen = slashOpen ? (slash.length || args.length) : 0;
+
+  // ---- @-Dateien ----
+  const mention = mentionAt(text, caret);
+  const mentionKey = mention ? `${mention.start}:${mention.query}` : null;
+  const mentionOpen = !!mention && dismissed !== mentionKey;
+  useEffect(() => {
+    if (!mentionOpen || !mention) { setFiles(null); return; }
+    const h = setTimeout(() => {
+      lastReq.current = ++fileReq;
+      setFiles((cur) => ({ query: mention.query, list: cur?.list ?? [] }));
+      post<ChatToHost>({ type: "findFiles", requestId: lastReq.current, query: mention.query });
+    }, 90);
+    return () => clearTimeout(h);
+  }, [mentionKey, mentionOpen]);
+  const fileList = mentionOpen ? files?.list ?? [] : [];
+
+  const listLen = slashLen || fileList.length;
+  const activeIdx = listLen ? Math.min(idx, listLen - 1) : 0;
+
+  // Markierten Eintrag im Slash-Menü sichtbar halten
+  useEffect(() => {
+    slashList.current?.querySelector<HTMLElement>("li.on")?.scrollIntoView({ block: "nearest" });
+  }, [activeIdx, slashLen]);
+
+  function pickFile(f: Mention) {
+    if (!mention) return;
+    const before = text.slice(0, mention.start);
+    const after = text.slice(caret);
+    const insert = `@${f.rel} `;
+    setText(before + insert + after.replace(/^\s/, ""));
+    pendingCaret.current = before.length + insert.length;
+    setMentions((cur) => cur.some((m) => m.path === f.path && m.rel === f.rel) ? cur : [...cur, f]);
+    setIdx(0);
+    ta.current?.focus();
+  }
+
+  function setInput(v: string) {
+    setText(v);
+    pendingCaret.current = v.length;
+    setIdx(0);
+    setSlashDismissed(null);
+  }
+
+  /** Eintrag übernehmen. complete=true (Tab): nur vervollständigen, nie ausführen. */
+  function pickSlash(item: SlashItem, complete = false) {
+    if (item.group === "prompt") { setInput(item.promptText ?? ""); return; }
+    if (complete || item.argOption || item.needsArg) { setInput(`/${item.name} `); return; }
+    if (item.group === "levity") { if (p.onLocal(item.name, "")) setInput(""); return; }
+    sendText(`/${item.name}`); // agy-Befehl ohne Argument: gleich senden
+  }
+
+  function pickArg(value: string) {
+    if (!argItem) return;
+    if (p.onLocal(argItem.name, value)) setInput("");
+  }
+
+  function sendText(v: string) {
+    if (p.disabled) return;
+    p.onSend({ text: v, attachments: [] });
+    setInput("");
+  }
+
+  // ---- Kontext-Leiste & Bilder ----
+  const ctx = p.editorContext;
+  const errors = ctx?.problems.filter((x) => x.severity === "error").length ?? 0;
+  const warnings = (ctx?.problems.length ?? 0) - errors;
+  const ctxName = ctx ? ctx.rel.slice(ctx.rel.lastIndexOf("/") + 1) : "";
+  const selLabel = ctx?.selection
+    ? (ctx.selection.startLine === ctx.selection.endLine ? `${t("Line")} ${ctx.selection.startLine}` : `${t("Lines")} ${ctx.selection.startLine}–${ctx.selection.endLine}`)
+    : "";
+  const probLabel = [errors ? `${errors} ${t(errors === 1 ? "error" : "errors")}` : "", warnings ? `${warnings} ${t(warnings === 1 ? "warning" : "warnings")}` : ""].filter(Boolean).join(", ");
+
+  async function addImages(files: File[]) {
+    const imgs = files.filter((f) => f.type.startsWith("image/"));
+    if (!imgs.length) return false;
+    setImageError(null);
+    const room = MAX_IMAGES - images.length;
+    if (room <= 0) { setImageError(t("At most 5 images per message.")); return true; }
+    const ok = imgs.slice(0, room).filter((f) => f.size <= MAX_IMAGE_BYTES);
+    if (ok.length < imgs.length) setImageError(imgs.length > room ? t("At most 5 images per message.") : t("Images may be at most 8 MB."));
+    const read = await Promise.all(ok.map(readImage));
+    setImages((cur) => [...cur, ...read].slice(0, MAX_IMAGES));
+    return true;
+  }
+
+  function onPaste(e: React.ClipboardEvent) {
+    const files = [...e.clipboardData.items].filter((i) => i.kind === "file" && i.type.startsWith("image/")).map((i) => i.getAsFile()).filter((f): f is File => !!f);
+    if (files.length) { e.preventDefault(); void addImages(files); }
+  }
+
+  function onDrop(e: React.DragEvent) {
+    setDragging(false);
+    const files = [...e.dataTransfer.files];
+    if (files.some((f) => f.type.startsWith("image/"))) { e.preventDefault(); void addImages(files); }
+  }
+
+  function submit() {
+    const v = text.trim();
+    if ((!v && !images.length) || p.disabled) return;
+    // Levity-Befehl? Lokal ausführen statt an agy zu schicken.
+    const cmd = parseSlash(v);
+    if (cmd && !images.length && allSlash.some((i) => i.group === "levity" && i.name === cmd.name.toLowerCase())) {
+      if (p.onLocal(cmd.name.toLowerCase(), cmd.arg)) setInput("");
+      return;
+    }
+    const extras: PromptExtras = {};
+    const attachments: string[] = [];
+    if (ctx && ctxOn.file) { extras.file = true; attachments.push(ctxName); }
+    if (ctx?.selection && ctxOn.selection) { extras.selection = true; attachments.push(`${ctxName} · ${selLabel}`); }
+    if (ctx?.problems.length && ctxOn.problems) { extras.problems = true; attachments.push(probLabel); }
+    if (images.length) extras.images = images.map(({ mimeType, data, name }) => ({ mimeType, data, name }));
+    p.onSend({ text: v, mentions: mentions.filter((m) => v.includes(`@${m.rel}`)), extras, attachments });
+    setText("");
+    setMentions([]);
+    setImages([]);
+    setImageError(null);
+  }
+
+  function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (listLen) {
+      if (e.key === "ArrowDown") { e.preventDefault(); setIdx((activeIdx + 1) % listLen); return; }
+      if (e.key === "ArrowUp") { e.preventDefault(); setIdx((activeIdx - 1 + listLen) % listLen); return; }
+      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+        e.preventDefault();
+        const tab = e.key === "Tab";
+        if (slashLen && slash.length) pickSlash(slash[activeIdx], tab);
+        else if (slashLen && args.length) { if (tab) setInput(`/${argItem!.name} ${args[activeIdx].value}`); else pickArg(args[activeIdx].value); }
+        else pickFile(fileList[activeIdx]);
+        return;
+      }
+      if (e.key === "Escape") { e.preventDefault(); if (slashLen) setSlashDismissed(text); else setDismissed(mentionKey); return; }
+    }
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); }
+    if (e.key === "Escape" && p.busy) { e.preventDefault(); p.onStop(); }
+  }
+
+  function insertAt() {
+    const el = ta.current;
+    const pos = el?.selectionStart ?? text.length;
+    const needsSpace = pos > 0 && !/\s/.test(text[pos - 1]);
+    const ins = (needsSpace ? " " : "") + "@";
+    setText(text.slice(0, pos) + ins + text.slice(pos));
+    pendingCaret.current = pos + ins.length;
+    setDismissed(null);
+    el?.focus();
+  }
+
+  const opt = (id: string) => p.configOptions.find((o) => o.id === id || o.category === id);
+  const model = opt("model");
+  const mode = opt("mode");
+  const thought = opt("thought_level");
+  const ctxPct = p.context && p.context.size ? Math.round((p.context.used / p.context.size) * 100) : undefined;
+  const modeClass = mode ? `mode-${mode.currentValue.replace(/[^\w-]/g, "")}` : "";
+  const libList = p.prompts.filter((x) => !libQuery || `${x.name} ${x.text}`.toLowerCase().includes(libQuery.toLowerCase()));
+
+  return (
+    <div className={`composer ${modeClass} ${p.busy ? "busy" : ""} ${dragging ? "dragging" : ""}`}
+      onDragOver={(e) => { if ([...e.dataTransfer.items].some((i) => i.type.startsWith("image/"))) { e.preventDefault(); setDragging(true); } }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={onDrop}>
+      {(ctx || images.length > 0) && (
+        <div className="ctx-bar">
+          {ctx && (
+            <button className={`ctx-chip ${ctxOn.file ? "on" : ""}`} title={`${ctx.rel}\n${t("Click to include or leave out")}`}
+              onClick={() => setCtxOn({ ...ctxOn, file: !ctxOn.file })}>
+              <Icon name="file" size={11} /> {ctxName}
+            </button>
+          )}
+          {ctx?.selection && (
+            <button className={`ctx-chip ${ctxOn.selection ? "on" : ""}`} title={t("Selected code")}
+              onClick={() => setCtxOn({ ...ctxOn, selection: !ctxOn.selection })}>
+              <Icon name="list" size={11} /> {selLabel}
+            </button>
+          )}
+          {ctx && ctx.problems.length > 0 && (
+            <button className={`ctx-chip ${ctxOn.problems ? "on" : ""} ${errors ? "err" : "warn"}`}
+              title={ctx.problems.slice(0, 8).map((x) => `${x.line}: ${x.message}`).join("\n")}
+              onClick={() => setCtxOn({ ...ctxOn, problems: !ctxOn.problems })}>
+              <Icon name="warn" size={11} /> {probLabel}
+            </button>
+          )}
+          {images.map((img) => (
+            <span key={img.id} className="ctx-image" title={img.name}>
+              <img src={img.url} alt={img.name ?? ""} />
+              <button className="ctx-image-x" title={t("Remove")} onClick={() => setImages((cur) => cur.filter((x) => x.id !== img.id))}><Icon name="x" size={10} /></button>
+            </span>
+          ))}
+        </div>
+      )}
+      {imageError && <div className="ctx-error">{imageError}</div>}
+      {slashOpen && parsed && !parsed.hasSpace && (
+        <div className="popover slash-menu">
+          <div className="slash-head">
+            <Icon name="search" size={12} />
+            <span>{parsed.name ? <>{t("Commands matching")} „{parsed.name}“</> : t("Commands")}</span>
+            <span className="slash-count">{slash.length}</span>
+          </div>
+          {slash.length === 0 && <div className="popover-empty">{t("No matching command")}</div>}
+          <ul ref={slashList} role="listbox" aria-label={t("Commands")}>
+            {slash.map((c, i) => (
+              <SlashRow key={c.key} item={c} on={i === activeIdx} header={i === 0 || slash[i - 1].group !== c.group}
+                query={parsed.name} onPick={() => { pickSlash(c); ta.current?.focus(); }} onHover={() => setIdx(i)} />
+            ))}
+          </ul>
+          <div className="slash-foot">↑↓ {t("navigate")} · Tab {t("complete")} · Enter {t("run")} · Esc {t("close")}</div>
+        </div>
+      )}
+      {slashOpen && argItem && args.length > 0 && (
+        <div className="popover slash-menu">
+          <div className="slash-head"><span>/{argItem.name} — {t(argItem.description)}</span></div>
+          <ul ref={slashList} role="listbox">
+            {args.map((a, i) => (
+              <li key={a.value} role="option" aria-selected={i === activeIdx} className={`slash-row ${i === activeIdx ? "on" : ""}`}
+                onMouseEnter={() => setIdx(i)} onMouseDown={(e) => { e.preventDefault(); pickArg(a.value); }}>
+                <span className="popover-check">{a.current && <Icon name="check" size={12} />}</span>
+                <span className="slash-name">{a.name}</span>
+                <span className="slash-desc">{a.description ?? a.value}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {library && (
+        <PromptLibrary list={libList} query={libQuery} setQuery={setLibQuery} canSave={!!text.trim()}
+          onClose={() => setLibrary(false)}
+          onInsert={(x) => { setInput(x.text); setLibrary(false); ta.current?.focus(); }}
+          onSave={() => { p.onSavePrompt(text); }}
+          onDelete={p.onDeletePrompt} />
+      )}
+      {mentionOpen && !slashLen && (
+        <ul className="popover slash files" role="listbox" aria-label={t("Mention a file")}>
+          <li className="popover-title">{t("Mention a file")}</li>
+          {fileList.length === 0 && <li className="popover-empty">{t("No matching files")}</li>}
+          {fileList.map((f, i) => {
+            const cut = f.rel.lastIndexOf("/");
+            return (
+              <li key={f.path + f.rel} role="option" aria-selected={i === activeIdx} className={i === activeIdx ? "on" : ""}
+                onMouseDown={(e) => { e.preventDefault(); pickFile(f); }} title={f.path}>
+                <Icon name="file" size={13} />
+                <span className="file-name">{f.rel.slice(cut + 1)}</span>
+                <span className="slash-desc">{cut > 0 ? f.rel.slice(0, cut) : ""}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <textarea
+        ref={ta}
+        rows={1}
+        value={text}
+        placeholder={p.busy ? t("Queue another message…") : t("Ask agy anything…")}
+        onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setIdx(0); setDismissed(null); }}
+        onSelect={(e) => setCaret((e.target as HTMLTextAreaElement).selectionStart)}
+        onKeyDown={onKeyDown}
+        onPaste={onPaste}
+        onBlur={() => setDismissed(mentionKey)}
+        disabled={p.disabled}
+        aria-label={t("Ask agy anything…")}
+      />
+      {mentions.some((m) => text.includes(`@${m.rel}`)) && (
+        <div className="mention-chips">
+          {mentions.filter((m, i, a) => text.includes(`@${m.rel}`) && a.findIndex((x) => x.rel === m.rel) === i).map((m) => (
+            <span key={m.rel} className="mention-chip" title={m.path}><Icon name="file" size={11} /> {m.rel}</span>
+          ))}
+        </div>
+      )}
+      <div className="composer-bar">
+        <button className="lv-btn cb-icon" title={t("Mention a file")} onClick={insertAt}><Icon name="at" /></button>
+        <button className="lv-btn cb-icon" title={t("Commands")} onClick={() => { setInput("/"); ta.current?.focus(); }}><Icon name="slash" /></button>
+        <button className={`lv-btn cb-icon ${library ? "on" : ""}`} title={t("Prompt library")} onClick={() => { setLibrary(!library); setLibQuery(""); }}><Icon name="book" /></button>
+        {mode && <Picker option={mode} icon="bolt" open={menu === mode.id} setOpen={(o) => setMenu(o ? mode.id : null)} onPick={p.onConfig} />}
+        {model && <Picker option={model} icon="feather" open={menu === model.id} setOpen={(o) => setMenu(o ? model.id : null)} onPick={p.onConfig} accent />}
+        {thought && <Picker option={thought} icon="brain" open={menu === thought.id} setOpen={(o) => setMenu(o ? thought.id : null)} onPick={p.onConfig} />}
+        <button className="lv-btn cb-icon" title={t("Branch session: open a copy of this conversation in a new tab")}
+          onClick={p.onFork} disabled={p.busy || p.disabled}><Icon name="branch" /></button>
+        <span className="cb-spacer" />
+        {p.queued > 0 && <span className="lv-pill">{p.queued} {t("queued")}</span>}
+        {ctxPct !== undefined && <span className="cb-ctx" title={`${t("Context")}: ${p.context!.used.toLocaleString()} / ${p.context!.size.toLocaleString()}`}>{ctxPct}%</span>}
+        {p.busy ? (
+          <button className="send stop" title={`${t("Stop")} (Esc)`} onClick={p.onStop}><Icon name="stop" /></button>
+        ) : (
+          <button className="send" title={`${t("Send")} (Enter)`} onClick={submit} disabled={(!text.trim() && !images.length) || p.disabled}><Icon name="send" /></button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Hebt die Suchtreffer im Befehlsnamen hervor. */
+function Highlight({ text, query }: { text: string; query: string }) {
+  const i = query ? text.toLowerCase().indexOf(query.toLowerCase()) : -1;
+  if (i < 0) return <>{text}</>;
+  return <>{text.slice(0, i)}<mark>{text.slice(i, i + query.length)}</mark>{text.slice(i + query.length)}</>;
+}
+
+function SlashRow({ item, on, header, query, onPick, onHover }: {
+  item: SlashItem; on: boolean; header: boolean; query: string; onPick: () => void; onHover: () => void;
+}) {
+  return (
+    <>
+      {header && <li className="popover-title slash-group">{t(GROUP_LABEL[item.group])}</li>}
+      <li role="option" aria-selected={on} className={`slash-row ${on ? "on" : ""}`} title={item.promptText ?? item.description}
+        onMouseEnter={onHover} onMouseDown={(e) => { e.preventDefault(); onPick(); }}>
+        <span className="slash-name">{item.group === "prompt" ? "" : "/"}<Highlight text={item.name} query={query} /></span>
+        {item.hint && <span className="slash-hint">{item.hint}</span>}
+        <span className="slash-desc">{item.group === "levity" ? t(item.description) : item.description}</span>
+      </li>
+    </>
+  );
+}
+
+function PromptLibrary({ list, query, setQuery, canSave, onClose, onInsert, onSave, onDelete }: {
+  list: SavedPrompt[]; query: string; setQuery: (q: string) => void; canSave: boolean;
+  onClose: () => void; onInsert: (p: SavedPrompt) => void; onSave: () => void; onDelete: (id: string) => void;
+}) {
+  return (
+    <div className="popover prompt-lib" onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
+      <div className="slash-head">
+        <Icon name="book" size={12} /><span>{t("Prompt library")}</span>
+        <button className="lv-btn cb-icon" title={t("Close")} onClick={onClose}><Icon name="x" size={11} /></button>
+      </div>
+      <input className="lib-search" autoFocus placeholder={t("Search prompts")} value={query} onChange={(e) => setQuery(e.target.value)} />
+      <ul>
+        {list.length === 0 && <li className="popover-empty">{t("No saved prompts yet. Write a prompt and save it here.")}</li>}
+        {list.map((x) => (
+          <li key={x.id} className="lib-row" title={x.text} onMouseDown={(e) => { if ((e.target as HTMLElement).closest(".lib-del")) return; e.preventDefault(); onInsert(x); }}>
+            <span className="lib-name">{x.name}</span>
+            <span className="slash-desc">{x.text.replace(/\s+/g, " ")}</span>
+            <button className="lv-btn cb-icon lib-del" title={t("Delete")} onClick={() => onDelete(x.id)}><Icon name="trash" size={11} /></button>
+          </li>
+        ))}
+      </ul>
+      <div className="slash-foot">
+        <button className="lv-btn secondary" disabled={!canSave} onClick={onSave}><Icon name="plus" size={11} /> {t("Save current text as prompt")}</button>
+      </div>
+    </div>
+  );
+}
+
+function Picker({ option, icon, open, setOpen, onPick, accent }: {
+  option: ConfigOption; icon: string; open: boolean; setOpen: (o: boolean) => void;
+  onPick: (id: string, v: string) => void; accent?: boolean;
+}) {
+  const current = option.options.find((o) => o.value === option.currentValue);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    window.addEventListener("mousedown", close);
+    return () => window.removeEventListener("mousedown", close);
+  }, [open]);
+  return (
+    <div className="picker" ref={ref}>
+      <button className={`chip ${accent ? "accent" : ""}`} onClick={() => setOpen(!open)} title={option.name} aria-haspopup="listbox" aria-expanded={open}>
+        <Icon name={icon} size={12} /> {current?.name ?? option.currentValue}
+      </button>
+      {open && (
+        <ul className="popover" role="listbox" aria-label={option.name}>
+          <li className="popover-title">{option.name}</li>
+          {option.options.map((o) => (
+            <li key={o.value} role="option" aria-selected={o.value === option.currentValue} className={o.value === option.currentValue ? "on" : ""}
+              onMouseDown={(e) => { e.preventDefault(); onPick(option.id, o.value); setOpen(false); }}>
+              <span className="popover-check">{o.value === option.currentValue && <Icon name="check" size={12} />}</span>
+              <span className="popover-label">
+                <span>{o.name}</span>
+                {o.description && <span className="popover-desc">{o.description}</span>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

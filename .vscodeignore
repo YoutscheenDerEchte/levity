@@ -1,0 +1,16 @@
+src/**
+webview/**
+test/**
+scripts/**
+docs/**
+probe-output/**
+node_modules/**
+.vscode/**
+.vscode-test/**
+.github/**
+*.vsix
+build.mjs
+vite.config.mts
+tsconfig.json
+.gitignore
+**/*.map

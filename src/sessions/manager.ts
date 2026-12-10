@@ -1,0 +1,893 @@
+// Verwaltet die agy-Verbindung, die offenen Chat-Tabs und die Sitzungsliste.
+import * as vscode from "vscode";
+import { AcpConnection, AcpError } from "../agy/acpConnection";
+import { locateAgy, versionAtLeast, type AgyLocation } from "../agy/locator";
+import { fetchUsage } from "../agy/usage";
+import { ChatPanel, type ChatPanelHost } from "../views/chatPanel";
+import { DiffContentProvider } from "../editor/diff";
+import type { AgentNode, AgyStatus, ConfigOption, EditorContext, Mention, PromptExtras, SavedPrompt, SessionListItem, SidebarState, SubagentModel, ToolsState, UsageGroup } from "../shared/protocol";
+import { accentColors } from "../shared/theme";
+import { mcpAddArgs, readMcpServers, readPlugins, readSchedules, runAgy } from "../agy/tools";
+import { EditorContextTracker } from "../editor/context";
+import { contextTextBlocks } from "../shared/contextText";
+import { buildRestartPrompt, canRestart, findReplacement, type PendingRestart } from "../shared/restart";
+import { installCommand, isAuthError, setupStep } from "../agy/setup";
+import { execFile } from "node:child_process";
+import { BrainReader } from "../agents/brain";
+import { AgentDefinitions } from "../agents/definitions";
+import { AgentWatcher } from "../agents/watcher";
+import { AgentMapPanel } from "../views/agentMapPanel";
+
+const TITLES_KEY = "levity.customTitles";
+const PROMPTS_KEY = "levity.savedPrompts";
+const NOTIFY_AFTER_MS = 15_000;
+import { pathKey } from "../util/paths";
+
+const MIN_AGY = "1.5.0";
+const USAGE_INTERVAL_MS = 5 * 60 * 1000;
+const SETUP_POLL_MS = 5000;
+const SETUP_POLL_MAX_MS = 10 * 60 * 1000;
+
+interface RemoteSession { sessionId: string; title?: string; cwd?: string; updatedAt?: string }
+
+export class SessionManager implements ChatPanelHost, vscode.Disposable {
+  readonly diff = new DiffContentProvider();
+  private agy?: AgyLocation;
+  private agyError?: string;
+  private outdatedAgy?: AgyLocation; // gefunden, aber zu alt
+  private needsLogin = false;
+  private loginError?: string;
+  private setupWaiting?: "install" | "update" | "login";
+  private setupTimer?: NodeJS.Timeout;
+  private setupTerminal?: vscode.Terminal;
+  private conn?: AcpConnection;
+  private panels = new Set<ChatPanel>();
+  private bySession = new Map<string, ChatPanel>();
+  private remoteSessions: RemoteSession[] = [];
+  private sessionsError?: string;
+  private usage?: UsageGroup[];
+  private usageError?: string;
+  private tier?: string;
+  private loading = false;
+  private usageTimer?: NodeJS.Timeout;
+  private readonly brain = new BrainReader();
+  private readonly agentDefs = new AgentDefinitions(() => this.workspaceCwd);
+  private watchers = new Map<string, AgentWatcher>();
+  private agentMaps = new Map<string, AgentMapPanel>();
+  private restarts = new Map<string, PendingRestart[]>(); // je Sitzung: angefragte Neustarts
+  private replaced = new Map<string, Map<string, { id: string; model: string }>>(); // je Sitzung: alt → neu
+  private readonly changed = new vscode.EventEmitter<void>();
+  readonly onDidChange = this.changed.event;
+  private readonly editorCtx = new EditorContextTracker();
+  private tools?: ToolsState;
+
+  constructor(
+    private readonly context: vscode.ExtensionContext,
+    private readonly output: vscode.LogOutputChannel,
+  ) {
+    this.usageTimer = setInterval(() => void this.refreshUsage(), USAGE_INTERVAL_MS);
+    context.subscriptions.push(vscode.window.onDidCloseTerminal((t) => {
+      if (t !== this.setupTerminal) return;
+      this.setupTerminal = undefined;
+      void this.checkSetup(true); // Terminal geschlossen → sofort prüfen, danach nicht weiter warten
+    }));
+    this.onDidChange(() => this.syncContext());
+    this.editorCtx.onDidChange((ctx) => { for (const p of this.panels) p.post({ type: "editorContext", ctx }); });
+    context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((e) => {
+      if (!e.affectsConfiguration("levity.accent")) return;
+      const theme = { type: "theme" as const, ...this.accent() };
+      for (const p of this.panels) p.post(theme);
+      for (const m of this.agentMaps.values()) m.post(theme);
+      this.themeListeners.forEach((fn) => fn());
+    }));
+  }
+
+  /** Weitere Webviews (Seitenleiste), die bei Farbwechsel neu gezeichnet werden. */
+  readonly themeListeners = new Set<() => void>();
+
+  editorContext(): EditorContext | null { return this.editorCtx.current; }
+  quotaGroups(): UsageGroup[] | undefined { return this.usage; }
+
+  accent(): { brand: string; brand2: string } {
+    return accentColors(vscode.workspace.getConfiguration("levity").get<string>("accent"));
+  }
+
+  // ---------------- Prompt-Bibliothek ----------------
+
+  savedPrompts(): SavedPrompt[] {
+    return this.context.globalState.get<SavedPrompt[]>(PROMPTS_KEY, []);
+  }
+
+  private async storePrompts(list: SavedPrompt[]): Promise<void> {
+    await this.context.globalState.update(PROMPTS_KEY, list);
+    for (const p of this.panels) p.post({ type: "prompts", list });
+  }
+
+  async savePrompt(text: string): Promise<void> {
+    const body = text.trim();
+    if (!body) return;
+    const name = await vscode.window.showInputBox({
+      title: vscode.l10n.t("Save prompt"),
+      prompt: vscode.l10n.t("Name for the saved prompt"),
+      value: body.split(/\r?\n/)[0].slice(0, 40),
+      validateInput: (v) => v.trim() ? undefined : vscode.l10n.t("Please enter a name."),
+    });
+    if (!name?.trim()) return;
+    const list = this.savedPrompts().filter((p) => p.name !== name.trim());
+    await this.storePrompts([...list, { id: `p${Date.now().toString(36)}`, name: name.trim(), text: body }].sort((a, b) => a.name.localeCompare(b.name)));
+  }
+
+  async deletePrompt(id: string): Promise<void> {
+    const list = this.savedPrompts();
+    const hit = list.find((p) => p.id === id);
+    if (!hit) return;
+    const ok = vscode.l10n.t("Delete");
+    if (await vscode.window.showWarningMessage(vscode.l10n.t("Delete the saved prompt \"{0}\"?", hit.name), { modal: true }, ok) !== ok) return;
+    await this.storePrompts(list.filter((p) => p.id !== id));
+  }
+
+  // ---------------- Benachrichtigungen ----------------
+
+  notify(panel: ChatPanel, message: string): void {
+    if (!vscode.workspace.getConfiguration("levity").get<boolean>("notifications", true)) return;
+    const open = vscode.l10n.t("Open");
+    void vscode.window.showInformationMessage(message, open).then((a) => { if (a === open) panel.reveal(); });
+  }
+
+  // ---------------- MCP-Server, Plugins, Zeitpläne ----------------
+
+  async refreshTools(): Promise<void> {
+    const agy = await this.resolveAgy();
+    const base: ToolsState = { mcp: readMcpServers(), schedules: readSchedules(), plugins: this.tools?.plugins ?? [] };
+    if (agy) {
+      try { base.plugins = await readPlugins(agy.path); base.pluginsError = undefined; }
+      catch (e) { base.pluginsError = errorText(e); }
+    }
+    this.tools = base;
+    this.changed.fire();
+  }
+
+  /** Einen agy-CLI-Befehl für die Werkzeugliste ausführen, Fehler anzeigen, danach neu laden. */
+  private async toolCommand(label: string, args: string[]): Promise<void> {
+    const agy = await this.resolveAgy();
+    if (!agy) return;
+    this.tools = { ...(this.tools ?? { mcp: [], plugins: [], schedules: [] }), busy: label };
+    this.changed.fire();
+    try {
+      const out = await runAgy(agy.path, args, 120_000);
+      this.output.info(`agy ${args.join(" ")}: ${out.trim()}`);
+    } catch (e) {
+      void vscode.window.showErrorMessage(vscode.l10n.t("agy {0} failed: {1}", args.slice(0, 2).join(" "), errorText(e)));
+    }
+    if (this.tools) this.tools.busy = undefined;
+    await this.refreshTools();
+  }
+
+  mcpToggle(name: string, enable: boolean): Promise<void> {
+    return this.toolCommand(name, ["mcp", enable ? "enable" : "disable", name]);
+  }
+
+  async mcpAdd(): Promise<void> {
+    const name = await vscode.window.showInputBox({
+      title: vscode.l10n.t("Add MCP server (1/2)"),
+      prompt: vscode.l10n.t("Unique name, e.g. github"),
+      validateInput: (v) => /^[\w.-]+$/.test(v.trim()) ? undefined : vscode.l10n.t("Letters, digits, dot, dash and underscore only."),
+    });
+    if (!name) return;
+    const target = await vscode.window.showInputBox({
+      title: vscode.l10n.t("Add MCP server (2/2)"),
+      prompt: vscode.l10n.t("Command with arguments (stdio) or URL (http)"),
+      placeHolder: "npx -y @modelcontextprotocol/server-filesystem C:/work",
+      validateInput: (v) => v.trim() ? undefined : vscode.l10n.t("Please enter a command or URL."),
+    });
+    const args = target ? mcpAddArgs(name, target) : undefined;
+    if (args) await this.toolCommand(name, args);
+  }
+
+  async mcpRemove(name: string): Promise<void> {
+    const ok = vscode.l10n.t("Remove");
+    if (await vscode.window.showWarningMessage(vscode.l10n.t("Remove the MCP server \"{0}\"?", name), { modal: true }, ok) !== ok) return;
+    await this.toolCommand(name, ["mcp", "remove", name]);
+  }
+
+  pluginToggle(name: string, enable: boolean): Promise<void> {
+    return this.toolCommand(name, ["plugin", enable ? "enable" : "disable", name]);
+  }
+
+  async pluginInstall(): Promise<void> {
+    const target = await vscode.window.showInputBox({
+      title: vscode.l10n.t("Install plugin"),
+      prompt: vscode.l10n.t("Plugin folder or marketplace ID"),
+      placeHolder: "antigravity-plugins-official/plugin/<name>",
+    });
+    if (target?.trim()) await this.toolCommand(target.trim(), ["plugin", "install", target.trim()]);
+  }
+
+  async pluginRemove(name: string): Promise<void> {
+    const ok = vscode.l10n.t("Uninstall");
+    if (await vscode.window.showWarningMessage(vscode.l10n.t("Uninstall the plugin \"{0}\"?", name), { modal: true }, ok) !== ok) return;
+    await this.toolCommand(name, ["plugin", "uninstall", name]);
+  }
+
+  /** Neuer Zeitplan: agy's eigener Befehl /schedule führt durch die Einrichtung. */
+  async scheduleNew(): Promise<void> {
+    const panel = await this.activePanel();
+    panel.insertText("/schedule ");
+  }
+
+  async scheduleRemove(id: string, name: string): Promise<void> {
+    const hit = this.tools?.schedules.find((s) => s.id === id);
+    if (!hit) return;
+    const ok = vscode.l10n.t("Delete");
+    if (await vscode.window.showWarningMessage(vscode.l10n.t("Delete the schedule \"{0}\"?", name), { modal: true, detail: hit.path }, ok) !== ok) return;
+    try {
+      await vscode.workspace.fs.delete(vscode.Uri.file(hit.path.replace(/[\\/]sidecar\.json$/, "")), { recursive: true, useTrash: true });
+    } catch (e) {
+      void vscode.window.showErrorMessage(errorText(e));
+    }
+    await this.refreshTools();
+  }
+
+  // ---------------- Was ist neu ----------------
+
+  /** Nach einem Update einmal auf die Neuerungen hinweisen. */
+  checkWhatsNew(): void {
+    const key = "levity.lastVersion";
+    const last = this.context.globalState.get<string>(key);
+    void this.context.globalState.update(key, this.version);
+    if (!last || last === this.version) return;
+    const show = vscode.l10n.t("What's new");
+    void vscode.window.showInformationMessage(vscode.l10n.t("Levity was updated to {0}.", this.version), show)
+      .then((a) => { if (a === show) void this.showWhatsNew(); });
+  }
+
+  async showWhatsNew(): Promise<void> {
+    const uri = vscode.Uri.joinPath(this.context.extensionUri, "CHANGELOG.md");
+    await vscode.commands.executeCommand("markdown.showPreview", uri);
+  }
+
+  dispose(): void {
+    this.editorCtx.dispose();
+    if (this.usageTimer) clearInterval(this.usageTimer);
+    if (this.setupTimer) clearInterval(this.setupTimer);
+    for (const w of this.watchers.values()) w.dispose();
+    this.conn?.dispose();
+    this.changed.dispose();
+  }
+
+  private get workspaceCwd(): string | undefined {
+    return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  }
+
+  private get version(): string {
+    return String(this.context.extension.packageJSON.version ?? "0.0.0");
+  }
+
+  // ---------------- agy finden & verbinden ----------------
+
+  async resolveAgy(force = false): Promise<AgyLocation | undefined> {
+    if (this.agy && !force) return this.agy;
+    const configured = vscode.workspace.getConfiguration("levity").get<string>("agyPath");
+    const loc = await locateAgy(configured);
+    this.outdatedAgy = undefined;
+    if (!loc) {
+      this.agy = undefined;
+      this.agyError = vscode.l10n.t("agy was not found. Install the Antigravity CLI or set 'levity.agyPath'.");
+    } else if (!versionAtLeast(loc.version, MIN_AGY)) {
+      this.agy = undefined;
+      this.outdatedAgy = loc;
+      this.agyError = vscode.l10n.t("agy {0} is too old – Levity needs {1} or newer.", loc.version ?? "?", MIN_AGY);
+    } else {
+      this.agy = loc;
+      this.agyError = undefined;
+      this.output.info(`agy ${loc.version} at ${loc.path}`);
+    }
+    return this.agy;
+  }
+
+  private async connection(): Promise<AcpConnection> {
+    const agy = await this.resolveAgy();
+    if (!agy) throw new Error(this.agyError);
+    if (!this.conn) {
+      const conn = new AcpConnection(
+        agy.path, this.workspaceCwd,
+        (method, params) => this.onClientRequest(method, params),
+        (line) => this.output.debug(line),
+      );
+      conn.on("notification", (method: string, params: any) => this.onNotification(method, params));
+      conn.on("exit", () => {
+        for (const p of this.panels) {
+          if (p.busy) { p.busy = false; p.post({ type: "turnEnd", stopReason: "error" }); }
+          p.cancelPendingPermissions();
+        }
+        this.changed.fire();
+      });
+      this.conn = conn;
+    }
+    if (!this.conn.initialized) await this.conn.start(this.version);
+    return this.conn;
+  }
+
+  private onNotification(method: string, params: any): void {
+    if (method !== "session/update") return;
+    const panel = this.bySession.get(params?.sessionId);
+    const update = params?.update;
+    if (!update) return;
+    if (update.sessionUpdate === "session_info_update" && update.title) {
+      const custom = this.customTitle(params.sessionId);
+      if (panel) panel.setTitle(custom ?? update.title);
+      const rs = this.remoteSessions.find((s) => s.sessionId === params.sessionId);
+      if (rs) rs.title = update.title;
+      else this.remoteSessions.unshift({ sessionId: params.sessionId, title: update.title, cwd: this.workspaceCwd, updatedAt: new Date().toISOString() });
+      this.changed.fire();
+      if (custom) return; // eigener Titel hat Vorrang, auch im Chat-Kopf
+    }
+    if ((update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") && update.name === "invoke_subagent") {
+      // agy legt die Unteragenten-Dateien kurz nach dem Aufruf an → zweimal nachsehen
+      const w = this.watchers.get(params.sessionId);
+      w?.poke();
+      setTimeout(() => w?.poke(), 700);
+    }
+    panel?.onUpdate(update);
+  }
+
+  // ---------------- Agenten-Struktur ----------------
+
+  private startWatcher(panel: ChatPanel): void {
+    const id = panel.sessionId;
+    if (!id || this.watchers.has(id)) return;
+    const watcher = new AgentWatcher(
+      id, this.brain, this.agentDefs,
+      () => ({ busy: panel.busy, title: panel.title }),
+      (nodes) => {
+        panel.post({ type: "agents", nodes });
+        this.agentMaps.get(id)?.update(nodes, panel.title);
+        this.changed.fire();
+      },
+      (s) => this.output.debug(s),
+      (nodes) => this.decorateRestarts(id, nodes),
+      (swarm) => panel.post({ type: "swarm", swarm }),
+      () => this.agy?.version,
+      (support) => {
+        panel.post({ type: "agentSupport", support });
+        this.agentMaps.get(id)?.post({ type: "agentSupport", support });
+      },
+    );
+    this.watchers.set(id, watcher);
+  }
+
+  /** Trägt bei neu gestarteten Unteragenten die Verknüpfung alt → neu ein. */
+  private decorateRestarts(sessionId: string, nodes: AgentNode[]): void {
+    const links = this.replaced.get(sessionId) ?? new Map<string, { id: string; model: string }>();
+    const pending = this.restarts.get(sessionId) ?? [];
+    const taken = new Set([...links.values()].map((l) => l.id));
+    for (const p of [...pending]) {
+      const next = findReplacement(nodes, p, taken);
+      if (!next) continue;
+      links.set(p.oldId, { id: next.id, model: p.model });
+      taken.add(next.id);
+      pending.splice(pending.indexOf(p), 1);
+    }
+    if (links.size) this.replaced.set(sessionId, links);
+    for (const n of nodes) {
+      const l = links.get(n.id);
+      if (l) n.replacedBy = l;
+    }
+  }
+
+  // ---------------- Unteragent mit anderem Modell neu starten ----------------
+
+  async restartSubagent(panel: ChatPanel, agentId: string, model: SubagentModel): Promise<void> {
+    const sessionId = panel.sessionId;
+    const nodes = sessionId ? this.watchers.get(sessionId)?.current ?? [] : [];
+    const node = nodes.find((n) => n.id === agentId);
+    if (!sessionId || !node || !canRestart(node, sessionId)) {
+      void vscode.window.showWarningMessage(vscode.l10n.t("This subagent cannot be restarted. Only active subagents started directly by the main agent can."));
+      return;
+    }
+    const children = nodes.filter((n) => n.parentId === node.id).length;
+    const separateWs = node.workspaceMode === "branch" || node.workspaceMode === "share";
+    const detail = [
+      vscode.l10n.t("The subagent is stopped and started again with the same brief. Its progress so far is lost; changes it already made to files stay."),
+      children ? vscode.l10n.t("Its own subagents ({0}) are stopped as well.", children) : "",
+      separateWs ? vscode.l10n.t("Its separate workspace ({0}) is deleted – integrate its changes first.", node.workspaceMode!) : "",
+      panel.busy ? vscode.l10n.t("The main agent's current turn is cancelled first.") : "",
+    ].filter(Boolean).join("\n\n");
+    const ok = vscode.l10n.t("Restart");
+    const answer = await vscode.window.showWarningMessage(
+      vscode.l10n.t("Restart \"{0}\" with {1}?", node.role, modelLabel(model)), { modal: true, detail }, ok);
+    if (answer !== ok) return;
+
+    if (panel.busy) {
+      this.cancel(panel);
+      if (!(await waitFor(() => !panel.busy, 20_000))) {
+        panel.post({ type: "error", message: vscode.l10n.t("The current turn could not be cancelled. Please try again.") });
+        return;
+      }
+    }
+    // Aktuellen Stand erneut prüfen: während des Dialogs/Abbruchs kann sich etwas geändert haben
+    const fresh = this.watchers.get(sessionId)?.current.find((n) => n.id === agentId);
+    if (!fresh || !canRestart(fresh, sessionId)) {
+      panel.post({ type: "error", message: vscode.l10n.t("The subagent has changed in the meantime and was not restarted.") });
+      return;
+    }
+    const since = Date.now();
+    const list = this.restarts.get(sessionId) ?? [];
+    list.push({ oldId: fresh.id, parentId: sessionId, role: fresh.role, typeName: fresh.typeName, model, since });
+    this.restarts.set(sessionId, list);
+
+    const text = buildRestartPrompt({
+      id: fresh.id, role: fresh.role, typeName: fresh.typeName, model, workspace: fresh.workspaceMode, brief: fresh.prompt!,
+    });
+    this.output.info(`restart subagent ${fresh.id} (${fresh.role}) with model ${model}`);
+    panel.post({ type: "controlPrompt", text });
+    // Kontrolle: Der Hauptagent wartet oft auf den neuen Unteragenten, darum nicht erst am Zugende prüfen
+    setTimeout(() => {
+      if (this.replaced.get(sessionId)?.has(fresh.id)) return;
+      const pending = this.restarts.get(sessionId);
+      if (pending) this.restarts.set(sessionId, pending.filter((p) => p.oldId !== fresh.id));
+      panel.post({ type: "error", message: vscode.l10n.t("The restart of \"{0}\" could not be confirmed. Check the main agent's answer.", fresh.role) });
+    }, 90_000);
+    await this.prompt(panel, text);
+  }
+
+  private stopWatcher(sessionId: string): void {
+    this.watchers.get(sessionId)?.dispose();
+    this.watchers.delete(sessionId);
+  }
+
+  openAgentMap(panel: ChatPanel): void {
+    const id = panel.sessionId;
+    if (!id) return;
+    const existing = this.agentMaps.get(id);
+    if (existing) { existing.reveal(); return; }
+    const map = new AgentMapPanel(this.context.extensionUri, panel.title,
+      () => this.agentMaps.delete(id),
+      (href) => void panel.openLinkPublic(href),
+      (agentId, model) => void this.restartSubagent(panel, agentId, model));
+    this.agentMaps.set(id, map);
+    map.post({ type: "theme", ...this.accent() });
+    { const support = this.watchers.get(id)?.currentSupport; if (support) map.post({ type: "agentSupport", support }); }
+    map.update(this.watchers.get(id)?.current ?? [], panel.title);
+  }
+
+  // ---------------- Eigene Titel, Umbenennen, Löschen ----------------
+
+  private customTitle(sessionId: string): string | undefined {
+    return this.context.globalState.get<Record<string, string>>(TITLES_KEY, {})[sessionId];
+  }
+
+  async renameSession(sessionId: string, current: string): Promise<void> {
+    const title = await vscode.window.showInputBox({
+      title: vscode.l10n.t("Rename session"),
+      value: current,
+      valueSelection: [0, current.length],
+      validateInput: (v) => (v.trim() ? undefined : vscode.l10n.t("The name must not be empty.")),
+    });
+    if (title === undefined) return;
+    const titles = { ...this.context.globalState.get<Record<string, string>>(TITLES_KEY, {}) };
+    titles[sessionId] = title.trim();
+    await this.context.globalState.update(TITLES_KEY, titles);
+    this.bySession.get(sessionId)?.setTitle(title.trim());
+    this.changed.fire();
+  }
+
+  async deleteSession(sessionId: string, title: string): Promise<void> {
+    const del = vscode.l10n.t("Delete");
+    const answer = await vscode.window.showWarningMessage(
+      vscode.l10n.t("Delete the session \"{0}\"? This removes the conversation from agy and cannot be undone.", title),
+      { modal: true }, del,
+    );
+    if (answer !== del) return;
+    const agy = await this.resolveAgy();
+    if (!agy) return;
+    // Offenen Tab schließen und die Sitzung in agy beenden, bevor die Daten gelöscht werden
+    const panel = this.bySession.get(sessionId);
+    if (panel) panel.panel.dispose();
+    if (this.conn?.initialized?.agentCapabilities?.sessionCapabilities?.close) {
+      try { await this.conn.request("session/close", { sessionId }, 10_000); } catch { /* evtl. nicht geladen */ }
+    }
+    try {
+      await new Promise<void>((resolve, reject) => execFile(agy.path, ["conversations", "clean", "--yes", sessionId], { // Optionen vor der ID (Go-Flag-Parser)
+        timeout: 30_000, windowsHide: true, env: { ...process.env, AGY_CLI_DISABLE_AUTO_UPDATE: "true" },
+      }, (err, _out, stderr) => (err ? reject(new Error(String(stderr || err.message).trim())) : resolve())));
+      this.remoteSessions = this.remoteSessions.filter((s) => s.sessionId !== sessionId);
+      const titles = { ...this.context.globalState.get<Record<string, string>>(TITLES_KEY, {}) };
+      delete titles[sessionId];
+      await this.context.globalState.update(TITLES_KEY, titles);
+    } catch (e) {
+      void vscode.window.showErrorMessage(vscode.l10n.t("Could not delete the session: {0}", errorText(e)));
+    }
+    this.changed.fire();
+    void this.refreshSessions();
+  }
+
+  private async onClientRequest(method: string, params: any): Promise<unknown> {
+    if (method === "session/request_permission") {
+      const panel = this.bySession.get(params?.sessionId);
+      if (!panel) return { outcome: { outcome: "cancelled" } };
+      return panel.requestPermission(params.toolCall, params.options ?? []);
+    }
+    throw new AcpError(`Method not supported by Levity: ${method}`, -32601);
+  }
+
+  // ---------------- Sitzungen ----------------
+
+  async newSession(): Promise<void> {
+    const panel = this.addPanel(vscode.l10n.t("New session"), false);
+    try {
+      const conn = await this.connection();
+      const res = await conn.request<any>("session/new", { cwd: this.workspaceCwd ?? process.cwd(), mcpServers: [] }, 60_000);
+      this.tier = res?._meta?.antigravity?.tier?.name ?? this.tier;
+      let configOptions: ConfigOption[] = res?.configOptions ?? [];
+      configOptions = await this.applyDefaults(res.sessionId, configOptions);
+      this.bySession.set(res.sessionId, panel);
+      panel.attachSession(res.sessionId, configOptions);
+      this.startWatcher(panel);
+      this.changed.fire();
+    } catch (e) {
+      this.noteAuthError(e);
+      panel.post({ type: "error", message: errorText(e) });
+    }
+  }
+
+  private async applyDefaults(sessionId: string, opts: ConfigOption[]): Promise<ConfigOption[]> {
+    const cfg = vscode.workspace.getConfiguration("levity");
+    const wanted: [string, string | undefined][] = [
+      ["model", cfg.get<string>("defaultModel") || undefined],
+      ["mode", cfg.get<string>("defaultMode") || undefined],
+    ];
+    for (const [id, value] of wanted) {
+      const opt = opts.find((o) => o.id === id);
+      if (!value || !opt || opt.currentValue === value || !opt.options.some((o) => o.value === value)) continue;
+      try {
+        const r = await this.conn!.request<any>("session/set_config_option", { sessionId, configId: id, value }, 30_000);
+        if (r?.configOptions) opts = r.configOptions;
+      } catch (e) {
+        this.output.warn(`could not set ${id}=${value}: ${errorText(e)}`);
+      }
+    }
+    return opts;
+  }
+
+  async openSession(sessionId: string, title: string): Promise<void> {
+    const existing = this.bySession.get(sessionId);
+    if (existing) { existing.reveal(); return; }
+    const panel = this.addPanel(title || vscode.l10n.t("Session"), true);
+    this.bySession.set(sessionId, panel);
+    try {
+      const conn = await this.connection();
+      const remote = this.remoteSessions.find((s) => s.sessionId === sessionId);
+      const res = await conn.request<any>("session/load", {
+        sessionId, cwd: remote?.cwd ? remote.cwd.replace(/^\/([A-Za-z]:)/, "$1") : (this.workspaceCwd ?? process.cwd()), mcpServers: [],
+      }, 120_000);
+      panel.attachSession(sessionId, res?.configOptions ?? []);
+      panel.post({ type: "replayDone" });
+      this.startWatcher(panel);
+      this.changed.fire();
+    } catch (e) {
+      this.noteAuthError(e);
+      panel.post({ type: "error", message: errorText(e) });
+    }
+  }
+
+  /**
+   * Verzweigen: agy kopiert die ganze Sitzung bis jetzt (session/fork kennt keinen Startpunkt,
+   * vermessen mit agy 1.5.27). Die Kopie öffnet sich in einem neuen Tab mit vollem Verlauf.
+   */
+  async forkSession(panel: ChatPanel): Promise<void> {
+    if (!panel.sessionId) return;
+    if (panel.busy) {
+      void vscode.window.showInformationMessage(vscode.l10n.t("Wait until the current answer is finished, then branch the session."));
+      return;
+    }
+    try {
+      const conn = await this.connection();
+      if (!conn.initialized?.agentCapabilities?.sessionCapabilities?.fork) {
+        void vscode.window.showWarningMessage(vscode.l10n.t("This agy version cannot branch sessions."));
+        return;
+      }
+      const res = await conn.request<any>("session/fork", { sessionId: panel.sessionId, cwd: this.workspaceCwd ?? process.cwd(), mcpServers: [] }, 60_000);
+      const id: string | undefined = res?.sessionId;
+      if (!id) throw new Error("session/fork returned no sessionId");
+      const title = vscode.l10n.t("{0} (branch)", panel.title);
+      const titles = { ...this.context.globalState.get<Record<string, string>>(TITLES_KEY, {}) };
+      titles[id] = title;
+      await this.context.globalState.update(TITLES_KEY, titles);
+      this.output.info(`forked ${panel.sessionId} → ${id}`);
+      await this.openSession(id, title);
+      void this.refreshSessions();
+    } catch (e) {
+      void vscode.window.showErrorMessage(vscode.l10n.t("Could not branch the session: {0}", errorText(e)));
+    }
+  }
+
+  private addPanel(title: string, resumed: boolean): ChatPanel {
+    const panel = new ChatPanel(this.context.extensionUri, this, title, resumed);
+    this.panels.add(panel);
+    this.changed.fire();
+    return panel;
+  }
+
+  /** Fokussierter oder sichtbarer Chat, ohne einen neuen anzulegen. */
+  focusedPanel(): ChatPanel | undefined {
+    return [...this.panels].find((p) => p.panel.active) ?? [...this.panels].find((p) => p.panel.visible);
+  }
+
+  /** Fokussierter Chat oder – falls keiner – ein neuer. */
+  async activePanel(): Promise<ChatPanel> {
+    const active = [...this.panels].find((p) => p.panel.active) ?? [...this.panels].find((p) => p.panel.visible);
+    if (active) return active;
+    await this.newSession();
+    return [...this.panels].pop()!;
+  }
+
+  // ---------------- ChatPanelHost ----------------
+
+  async prompt(panel: ChatPanel, text: string, mentions?: Mention[], extras?: PromptExtras): Promise<void> {
+    if (!panel.sessionId) { panel.post({ type: "error", message: vscode.l10n.t("The session is not ready yet.") }); return; }
+    panel.beginTurn();
+    const started = Date.now();
+    panel.busy = true;
+    panel.post({ type: "turnStart" });
+    this.watchers.get(panel.sessionId)?.poke();
+    this.changed.fire();
+    try {
+      const conn = await this.connection();
+      const blocks = promptBlocks(text, mentions, extras, this.editorCtx.current);
+      const res = await conn.request<any>("session/prompt", { sessionId: panel.sessionId, prompt: blocks });
+      panel.post({ type: "turnEnd", stopReason: res?.stopReason ?? "end_turn", usage: res?.usage });
+      if (Date.now() - started >= NOTIFY_AFTER_MS && (!vscode.window.state.focused || !panel.panel.visible) && res?.stopReason !== "cancelled") {
+        this.notify(panel, vscode.l10n.t("agy has finished in \"{0}\".", panel.title));
+      }
+    } catch (e) {
+      this.noteAuthError(e);
+      panel.post({ type: "error", message: errorText(e) });
+      panel.post({ type: "turnEnd", stopReason: "error" });
+    } finally {
+      try { panel.endTurn(); } catch (e) { this.output.warn(`changes: ${errorText(e)}`); }
+      panel.busy = false;
+      this.changed.fire();
+      void this.refreshUsage();
+    }
+  }
+
+  cancel(panel: ChatPanel): void {
+    if (!panel.sessionId || !this.conn) return;
+    panel.cancelPendingPermissions();
+    this.conn.notify("session/cancel", { sessionId: panel.sessionId });
+  }
+
+  async setConfig(panel: ChatPanel, configId: string, value: string): Promise<void> {
+    if (!panel.sessionId) return;
+    try {
+      const conn = await this.connection();
+      const r = await conn.request<any>("session/set_config_option", { sessionId: panel.sessionId, configId, value }, 30_000);
+      if (r?.configOptions) panel.onUpdate({ sessionUpdate: "config_option_update", configOptions: r.configOptions });
+    } catch (e) {
+      panel.post({ type: "error", message: errorText(e) });
+    }
+  }
+
+  disposed(panel: ChatPanel): void {
+    this.panels.delete(panel);
+    if (panel.sessionId) {
+      if (panel.busy) this.conn?.notify("session/cancel", { sessionId: panel.sessionId });
+      this.bySession.delete(panel.sessionId);
+      this.stopWatcher(panel.sessionId);
+    }
+    this.changed.fire();
+  }
+
+  // ---------------- Sidebar-Daten ----------------
+
+  async refreshAll(): Promise<void> {
+    this.loading = true;
+    this.changed.fire();
+    await this.resolveAgy(true);
+    await Promise.all([this.refreshSessions(), this.refreshUsage(), this.refreshTools()]);
+    this.loading = false;
+    this.changed.fire();
+  }
+
+  async refreshSessions(): Promise<void> {
+    if (!(await this.resolveAgy())) return;
+    try {
+      const conn = await this.connection();
+      const res = await conn.request<any>("session/list", {}, 30_000);
+      this.remoteSessions = (res?.sessions ?? []) as RemoteSession[];
+      this.sessionsError = undefined;
+    } catch (e) {
+      this.sessionsError = errorText(e);
+    }
+    this.changed.fire();
+  }
+
+  async refreshUsage(): Promise<void> {
+    const agy = await this.resolveAgy();
+    if (!agy) return;
+    try {
+      this.usage = await fetchUsage(agy.path);
+      this.usageError = undefined;
+      this.needsLogin = false;
+      this.loginError = undefined;
+      for (const p of this.panels) p.post({ type: "quota", groups: this.usage });
+    } catch (e) {
+      this.usageError = errorText(e);
+      this.noteAuthError(e);
+    }
+    this.changed.fire();
+  }
+
+  // ---------------- Einstiegs-Assistent ----------------
+
+  private noteAuthError(e: unknown): void {
+    const msg = errorText(e);
+    if (!isAuthError(msg)) return;
+    this.needsLogin = true;
+    this.loginError = msg;
+    this.changed.fire();
+  }
+
+  syncContext(): void {
+    void vscode.commands.executeCommand("setContext", "levity.agyFound", !!this.agy);
+    void vscode.commands.executeCommand("setContext", "levity.signedIn", !!this.agy && !this.needsLogin && !!this.usage);
+  }
+
+  /** Installiert agy im Terminal mit dem offiziellen Skript. */
+  async runInstall(): Promise<void> {
+    const term = this.openSetupTerminal(vscode.l10n.t("Levity – install agy"));
+    term.sendText(installCommand());
+    this.waitForSetup("install");
+  }
+
+  /** Aktualisiert agy im Terminal (`agy update`). */
+  async runUpdate(): Promise<void> {
+    const loc = this.outdatedAgy ?? this.agy;
+    if (!loc) { await this.runInstall(); return; }
+    const term = this.openSetupTerminal(vscode.l10n.t("Levity – update agy"));
+    term.sendText(process.platform === "win32" ? `& "${loc.path}" update` : `"${loc.path}" update`);
+    this.waitForSetup("update");
+  }
+
+  private openSetupTerminal(name: string): vscode.Terminal {
+    this.setupTerminal?.dispose();
+    // Unter Windows ausdrücklich PowerShell: der Installationsbefehl ist PowerShell-Syntax
+    const term = vscode.window.createTerminal(process.platform === "win32" ? { name, shellPath: "powershell.exe" } : { name });
+    term.show();
+    this.setupTerminal = term;
+    return term;
+  }
+
+  /** Prüft regelmäßig, ob der Terminal-Schritt fertig ist, und schaltet den Assistenten weiter. */
+  private waitForSetup(kind: "install" | "update" | "login"): void {
+    if (this.setupTimer) clearInterval(this.setupTimer);
+    this.setupWaiting = kind;
+    const started = Date.now();
+    this.setupTimer = setInterval(() => {
+      if (Date.now() - started > SETUP_POLL_MAX_MS) { void this.checkSetup(true); return; }
+      void this.checkSetup(false);
+    }, SETUP_POLL_MS);
+    this.changed.fire();
+  }
+
+  /** Einmal prüfen; bei Erfolg oder `stop` das Warten beenden. */
+  async checkSetup(stop: boolean): Promise<void> {
+    const kind = this.setupWaiting;
+    if (kind === "login") await this.refreshUsage();
+    else await this.resolveAgy(true);
+    const done = kind === "login" ? !this.needsLogin && !this.usageError : !!this.agy;
+    if (done || stop || !kind) {
+      if (this.setupTimer) clearInterval(this.setupTimer);
+      this.setupTimer = undefined;
+      this.setupWaiting = undefined;
+      if (done && kind !== "login") { await this.refreshAll(); return; }
+      if (done) void this.refreshSessions();
+    }
+    this.changed.fire();
+  }
+
+  sidebarState(): SidebarState {
+    const agy: AgyStatus = this.agy
+      ? { found: true, path: this.agy.path, version: this.agy.version }
+      : { found: false, error: this.agyError };
+    const openIds = new Set([...this.bySession.keys()]);
+    const items = new Map<string, SessionListItem>();
+    for (const s of this.remoteSessions) {
+      const p = this.bySession.get(s.sessionId);
+      items.set(s.sessionId, {
+        sessionId: s.sessionId,
+        title: this.customTitle(s.sessionId) ?? p?.title ?? s.title ?? s.sessionId.slice(0, 8),
+        cwd: s.cwd,
+        updatedAt: s.updatedAt,
+        open: openIds.has(s.sessionId),
+        busy: !!p?.busy,
+        agents: this.watchers.get(s.sessionId)?.runningSubagents || undefined,
+      });
+    }
+    // Offene Sitzungen, die agy noch nicht listet (ganz neu)
+    for (const [id, p] of this.bySession) {
+      if (!items.has(id)) items.set(id, { sessionId: id, title: p.title, cwd: this.workspaceCwd, updatedAt: new Date().toISOString(), open: true, busy: p.busy });
+    }
+    const sessions = [...items.values()].sort((a, b) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")));
+    return {
+      agy,
+      setup: {
+        step: setupStep({ found: !!this.agy, outdated: !!this.outdatedAgy, needsLogin: this.needsLogin }),
+        installCommand: installCommand(),
+        minVersion: MIN_AGY,
+        outdatedVersion: this.outdatedAgy?.version,
+        loginError: this.loginError,
+        waiting: this.setupWaiting,
+      },
+      tier: this.tier, usage: this.usage, usageError: this.usageError,
+      sessions, sessionsError: this.sessionsError,
+      workspaceCwd: this.workspaceCwd ? pathKey(this.workspaceCwd) : undefined,
+      loading: this.loading, locale: vscode.env.language,
+      tools: this.tools,
+    };
+  }
+
+  /** Für die Statusleiste: aktuelle Kontingentdaten. */
+  get usageGroups(): UsageGroup[] | undefined { return this.usage; }
+
+  /** Anmeldung im Terminal (agy acp --login). */
+  async login(): Promise<void> {
+    const agy = await this.resolveAgy(true);
+    if (!agy) { void vscode.window.showErrorMessage(this.agyError ?? "agy not found"); return; }
+    const term = this.openSetupTerminal("Levity – agy login");
+    // PowerShell braucht den Aufruf-Operator "&" vor einem Pfad in Anführungszeichen
+    term.sendText(process.platform === "win32" ? `& "${agy.path}" acp --login` : `"${agy.path}" acp --login`);
+    this.conn?.dispose();
+    this.conn = undefined;
+    this.waitForSetup("login");
+  }
+}
+
+/**
+ * Text + je erwähnter Datei ein ACP-`resource_link`, damit agy die Datei gezielt einbezieht.
+ * Dazu, falls in der Kontext-Leiste angeschaltet: aktive Datei, Auswahl, Probleme, Bilder.
+ */
+export function promptBlocks(text: string, mentions?: Mention[], extras?: PromptExtras, ctx?: EditorContext | null): any[] {
+  const blocks: any[] = [{ type: "text", text: text || "(see attached images)" }];
+  const seen = new Set<string>();
+  for (const m of mentions ?? []) {
+    if (seen.has(m.path) || !text.includes(`@${m.rel}`)) continue; // nur, was noch im Text steht
+    seen.add(m.path);
+    blocks.push({ type: "resource_link", uri: vscode.Uri.file(m.path).toString(), name: m.rel });
+  }
+  if (ctx && extras) {
+    if (extras.file && !seen.has(ctx.path)) {
+      blocks.push({ type: "resource_link", uri: vscode.Uri.file(ctx.path).toString(), name: ctx.rel });
+    }
+    for (const t of contextTextBlocks(ctx, extras)) blocks.push({ type: "text", text: t });
+  }
+  for (const img of extras?.images ?? []) blocks.push({ type: "image", mimeType: img.mimeType, data: img.data });
+  return blocks;
+}
+
+function modelLabel(model: SubagentModel): string {
+  switch (model) {
+    case "inherit": return vscode.l10n.t("the main agent's model");
+    case "flash_lite": return "Flash-Lite";
+    case "flash": return "Flash";
+    case "pro": return "Pro";
+  }
+}
+
+function waitFor(cond: () => boolean, timeoutMs: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const start = Date.now();
+    const tick = () => {
+      if (cond()) return resolve(true);
+      if (Date.now() - start > timeoutMs) return resolve(false);
+      setTimeout(tick, 150);
+    };
+    tick();
+  });
+}
+
+function errorText(e: unknown): string {
+  if (e instanceof Error) return e.message;
+  return String(e);
+}

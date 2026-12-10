@@ -1,0 +1,40 @@
+# Changelog
+
+## 0.2.0 – unreleased
+
+- Subagents become visible: live cards in the chat (steps, status, tokens, nested agents),
+  hover shows the agent's definition (Markdown) and brief.
+- New "Agent map" tab: live tree of main agent and subagents, message pulses, message list and full transcript per agent.
+- Sidebar badge for running subagents.
+- Restart a subagent with a different model (inherit, Flash Lite, Flash, Pro) from its card or the agent map.
+- Context bar above the input: active file, selection and VS Code problems as switchable chips; paste or drop images.
+- "Changed files" card after each answer with diff per file and undo (per file or all).
+- Quota warning before sending when the selected model has no quota left, with a one-click switch.
+- Branch session: open a copy of the conversation in a new tab.
+- Setup assistant in the sidebar (install, update, sign in) and a getting-started walkthrough.
+- Full slash menu: Levity commands (/model, /mode, /effort, /export, /log, /agents, /changes, /prompts, /save,
+  /queue, /stop, /usage, /mcp, /login, /settings, /whatsnew, /new, /fork, /help), all agy commands and
+  saved prompts – with search, highlighted matches, groups, Tab completion and value completion (e.g. `/model fla`).
+- Queued messages are shown as dashed cards below the running answer, each can be edited or removed.
+- Tokens and duration under every answer.
+- Export the chat as Markdown; command log of every terminal command agy ran in the session.
+- Prompt library: save, search, insert and delete reusable prompts.
+- Composer border shows the safety mode (accept edits = amber, auto = red, plan = blue).
+- Notifications when agy finishes a longer answer or asks for permission while VS Code is in the background (`levity.notifications`).
+- Accent colours (`levity.accent`: feather, ocean, forest, sunset, mono).
+- Sidebar section for MCP servers (add, enable/disable, remove), plugins (install, enable/disable, uninstall) and schedules (list, open, delete; new ones via agy's /schedule).
+- "What's new" after an update.
+- Goal mode (`/goal`): goal bar above the input with status (working, paused, reached, cancelled), running time and
+  pause / continue / end; agy's hidden completion markers become a clear "Goal reached" line.
+- Teamwork (`/teamwork`): the team lead shows up as a "Team" card with its members.
+- Swarm (`/swarm`): live swarm panel with goal, members (working / waiting / stopped, model, task) and the message board;
+  click a member to filter the board.
+- Safer use of agy's undocumented `brain` folder: version check (tested with agy 1.5.27) and a structure check;
+  if the format is unknown, the agent views are hidden with a note instead of failing.
+- Teamwork and swarm views are marked as experimental.
+- Marketplace preparation: icon, preview flag, categories and keywords; README with privacy and "what is unofficial" sections.
+
+## 0.1.0 – unreleased
+
+- First preview: sidebar with account, quota and sessions; chat as editor tab via `agy acp`;
+  tool calls, permissions, diffs, model/mode/thinking pickers, slash commands, message queue; English + German.

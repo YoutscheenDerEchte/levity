@@ -1,0 +1,227 @@
+// Übersetzt den Strom aus ACP-Updates in eine Zeitleiste für die Chat-Ansicht.
+import type { AgentNode, AgentSupport, AvailableCommand, ChangeSet, ConfigOption, EditorContext, HostToChat, Mention, PermissionOption, PromptExtras, PromptUsage, SavedPrompt, SwarmState, ToolCall, UsageGroup } from "../../src/shared/protocol";
+
+export type Item =
+  | { kind: "user"; id: string; text: string; queued?: boolean; attachments?: string[]; images?: string[] }
+  | { kind: "changes"; id: string; set: ChangeSet; undone: string[] }
+  | { kind: "text"; id: string; text: string }
+  | { kind: "thought"; id: string; text: string; startedAt: number; endedAt?: number }
+  | { kind: "tool"; id: string; call: ToolCall; startedAt: number; endedAt?: number }
+  | { kind: "plan"; id: string; entries: { content: string; status: string }[] }
+  | { kind: "permission"; id: string; requestId: number; toolCall: ToolCall; options: PermissionOption[]; resolved: boolean; choice?: string }
+  | { kind: "notice"; id: string; tone: "error" | "info"; text: string }
+  | { kind: "usage"; id: string; usage: PromptUsage; ms?: number };
+
+export interface ChatState {
+  sessionId: string | null;
+  title: string;
+  items: Item[];
+  busy: boolean;
+  turnStartedAt?: number;
+  configOptions: ConfigOption[];
+  commands: AvailableCommand[];
+  context?: { used: number; size: number };
+  lastUsage?: PromptUsage;
+  replaying: boolean;
+  resumed: boolean;
+  queue: QueuedPrompt[];
+  agents: AgentNode[];
+  editorContext: EditorContext | null;
+  quota?: UsageGroup[];
+  prompts: SavedPrompt[];
+  swarm: SwarmState | null;
+  agentSupport?: AgentSupport;
+  goalSince?: number; // Start des aktuellen Ziels (nur in dieser Ansicht bekannt)
+}
+
+/** Eine abzuschickende Nachricht samt Anhängen (auch für die Warteschlange). */
+export interface QueuedPrompt { id?: string; text: string; mentions?: Mention[]; extras?: PromptExtras; attachments?: string[] }
+
+export const initialState: ChatState = {
+  sessionId: null, title: "", items: [], busy: false, configOptions: [], commands: [],
+  replaying: false, resumed: false, queue: [], agents: [], editorContext: null, prompts: [], swarm: null,
+};
+
+let seq = 0;
+const nid = () => `i${++seq}`;
+
+export type Action =
+  | { type: "host"; msg: HostToChat }
+  | { type: "localPrompt"; text: string; attachments?: string[]; images?: string[] }
+  | { type: "enqueue"; prompt: QueuedPrompt }
+  | { type: "dequeue" }
+  | { type: "unqueue"; id: string }
+  | { type: "clearQueue" }
+  | { type: "permissionChoice"; requestId: number; optionId: string | null };
+
+function closeThought(items: Item[], now: number): Item[] {
+  const last = items[items.length - 1];
+  if (last?.kind === "thought" && !last.endedAt) {
+    return [...items.slice(0, -1), { ...last, endedAt: now }];
+  }
+  return items;
+}
+
+function mergeCall(a: ToolCall, b: ToolCall): ToolCall {
+  const out: ToolCall = { ...a };
+  for (const [k, v] of Object.entries(b)) {
+    if (v !== undefined && v !== null && k !== "sessionUpdate") (out as any)[k] = v;
+  }
+  return out;
+}
+
+export function reducer(state: ChatState, action: Action): ChatState {
+  const now = Date.now();
+  switch (action.type) {
+    case "localPrompt":
+      return { ...state, goalSince: /^\s*\/goal\b/.test(action.text) ? now : state.goalSince, items: [...closeThought(state.items, now), { kind: "user", id: nid(), text: action.text, attachments: action.attachments, images: action.images }] };
+    case "enqueue":
+      return { ...state, queue: [...state.queue, { ...action.prompt, id: action.prompt.id ?? `q${++seq}` }] };
+    case "dequeue":
+      return { ...state, queue: state.queue.slice(1) };
+    case "unqueue":
+      return { ...state, queue: state.queue.filter((q) => q.id !== action.id) };
+    case "clearQueue":
+      return { ...state, queue: [] };
+    case "permissionChoice":
+      return {
+        ...state,
+        items: state.items.map((it) => it.kind === "permission" && it.requestId === action.requestId
+          ? { ...it, resolved: true, choice: action.optionId ?? "cancelled" } : it),
+      };
+    case "host":
+      return hostReducer(state, action.msg, now);
+  }
+}
+
+function hostReducer(state: ChatState, msg: HostToChat, now: number): ChatState {
+  switch (msg.type) {
+    case "init":
+      return {
+        ...state,
+        sessionId: msg.init.sessionId,
+        title: msg.init.title,
+        configOptions: msg.init.configOptions,
+        resumed: msg.init.resumed,
+        replaying: msg.init.resumed,
+      };
+    case "session":
+      return { ...state, sessionId: msg.sessionId, configOptions: msg.configOptions.length ? msg.configOptions : state.configOptions };
+    case "replayDone":
+      return { ...state, replaying: false, items: closeThought(state.items, now) };
+    case "turnStart":
+      return { ...state, busy: true, turnStartedAt: now };
+    case "turnEnd": {
+      let items = closeThought(state.items, now);
+      items = items.map((it) => it.kind === "tool" && !it.endedAt ? { ...it, endedAt: now } : it);
+      if (msg.stopReason === "cancelled") items = [...items, { kind: "notice", id: nid(), tone: "info", text: "Cancelled" }];
+      if (msg.usage && (msg.usage.totalTokens || msg.usage.inputTokens || msg.usage.outputTokens)) {
+        items = [...items, { kind: "usage", id: nid(), usage: msg.usage, ms: state.turnStartedAt ? now - state.turnStartedAt : undefined }];
+      }
+      return { ...state, busy: false, turnStartedAt: undefined, items, lastUsage: msg.usage ?? state.lastUsage };
+    }
+    case "error":
+      return { ...state, items: [...closeThought(state.items, now), { kind: "notice", id: nid(), tone: "error", text: msg.message }] };
+    case "permission":
+      return {
+        ...state,
+        items: [...closeThought(state.items, now), {
+          kind: "permission", id: nid(), requestId: msg.requestId, toolCall: msg.toolCall, options: msg.options, resolved: false,
+        }],
+      };
+    case "permissionResolved":
+      return {
+        ...state,
+        items: state.items.map((it) => it.kind === "permission" && it.requestId === msg.requestId && !it.resolved
+          ? { ...it, resolved: true, choice: it.choice ?? "cancelled" } : it),
+      };
+    case "agents":
+      return { ...state, agents: msg.nodes };
+    case "swarm":
+      return { ...state, swarm: msg.swarm };
+    case "agentSupport":
+      return { ...state, agentSupport: msg.support };
+    case "editorContext":
+      return { ...state, editorContext: msg.ctx };
+    case "quota":
+      return { ...state, quota: msg.groups };
+    case "changes":
+      return { ...state, items: [...closeThought(state.items, now), { kind: "changes", id: nid(), set: msg.set, undone: [] }] };
+    case "changesUndone":
+      return {
+        ...state,
+        items: state.items.map((it) => it.kind === "changes" && it.set.id === msg.setId
+          ? { ...it, undone: [...new Set([...it.undone, ...msg.paths])] } : it),
+      };
+    case "controlPrompt": // wird als kompakte Levity-Zeile angezeigt (siehe App)
+      return { ...state, items: [...closeThought(state.items, now), { kind: "user", id: nid(), text: msg.text }] };
+    case "prompts":
+      return { ...state, prompts: msg.list };
+    case "insertText":
+    case "files":
+    case "requestExport":
+    case "theme":
+      return state; // wird im Composer behandelt
+    case "update":
+      return applyUpdate(state, msg.update as any, now);
+  }
+}
+
+function applyUpdate(state: ChatState, u: any, now: number): ChatState {
+  const items = state.items;
+  const last = items[items.length - 1];
+  switch (u.sessionUpdate) {
+    case "user_message_chunk": {
+      const text = u.content?.text ?? "";
+      if (last?.kind === "user" && state.replaying) return { ...state, items: [...items.slice(0, -1), { ...last, text: last.text + text }] };
+      if (!state.replaying) return state; // eigene Prompts haben wir lokal schon eingetragen
+      return { ...state, items: [...closeThought(items, now), { kind: "user", id: nid(), text }] };
+    }
+    case "agent_message_chunk": {
+      const text = u.content?.text ?? "";
+      if (last?.kind === "text") return { ...state, items: [...items.slice(0, -1), { ...last, text: last.text + text }] };
+      return { ...state, items: [...closeThought(items, now), { kind: "text", id: nid(), text }] };
+    }
+    case "agent_thought_chunk": {
+      const text = u.content?.text ?? "";
+      if (last?.kind === "thought" && !last.endedAt) return { ...state, items: [...items.slice(0, -1), { ...last, text: last.text + text }] };
+      return { ...state, items: [...items, { kind: "thought", id: nid(), text, startedAt: now }] };
+    }
+    case "tool_call":
+    case "tool_call_update": {
+      const idx = items.findIndex((it) => it.kind === "tool" && it.call.toolCallId === u.toolCallId);
+      const done = u.status === "completed" || u.status === "failed";
+      if (idx >= 0) {
+        const it = items[idx] as Extract<Item, { kind: "tool" }>;
+        const next = { ...it, call: mergeCall(it.call, u), endedAt: done ? (it.endedAt ?? now) : it.endedAt };
+        return { ...state, items: [...items.slice(0, idx), next, ...items.slice(idx + 1)] };
+      }
+      return { ...state, items: [...closeThought(items, now), { kind: "tool", id: nid(), call: mergeCall({ toolCallId: u.toolCallId }, u), startedAt: now, endedAt: done ? now : undefined }] };
+    }
+    case "plan": {
+      const entries = u.entries ?? [];
+      const pIdx = items.map((i) => i.kind).lastIndexOf("plan");
+      const lastUser = items.map((i) => i.kind).lastIndexOf("user");
+      if (pIdx > lastUser && pIdx >= 0) {
+        const p = items[pIdx] as Extract<Item, { kind: "plan" }>;
+        return { ...state, items: [...items.slice(0, pIdx), { ...p, entries }, ...items.slice(pIdx + 1)] };
+      }
+      return { ...state, items: [...closeThought(items, now), { kind: "plan", id: nid(), entries }] };
+    }
+    case "usage_update":
+      return { ...state, context: { used: u.used, size: u.size } };
+    case "available_commands_update":
+      return { ...state, commands: u.availableCommands ?? [] };
+    case "config_option_update":
+      return { ...state, configOptions: u.configOptions ?? state.configOptions };
+    case "current_mode_update":
+      return {
+        ...state,
+        configOptions: state.configOptions.map((o) => o.id === "mode" ? { ...o, currentValue: u.currentModeId } : o),
+      };
+    case "session_info_update":
+      return u.title ? { ...state, title: u.title } : state;
+    default:
+      return state;
+  }
+}
