@@ -13,6 +13,9 @@
     "url": "https://github.com/YoutscheenDerEchte/levity/issues"
   },
   "homepage": "https://github.com/YoutscheenDerEchte/levity#readme",
+  "sponsor": {
+    "url": "https://ko-fi.com/levity_youtscheen"
+  },
   "icon": "media/icon.png",
   "preview": true,
   "galleryBanner": {

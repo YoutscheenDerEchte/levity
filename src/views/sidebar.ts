@@ -4,7 +4,7 @@ import type { HostToSidebar, SidebarToHost } from "../shared/protocol";
 import type { SessionManager } from "../sessions/manager";
 import { webviewHtml } from "./webviewHtml";
 
-export const SPONSOR_URL = "https://github.com/sponsors/levity-dev";
+export const SPONSOR_URL = "https://ko-fi.com/levity_youtscheen";
 export const INSTALL_HELP_URL = "https://antigravity.google/docs/cli/install";
 
 export class SidebarProvider implements vscode.WebviewViewProvider {

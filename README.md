@@ -79,8 +79,8 @@ Levity only **reads** this folder; it never writes to it.
 
 ## Support
 
-Levity is free. If it makes your day better, you can sponsor the project. ♥
-<!-- TODO: sponsor link once the account exists -->
+Levity is free. If it makes your day better, you can support the project on
+[Ko-fi](https://ko-fi.com/levity_youtscheen). ♥
 
 ## License
 
