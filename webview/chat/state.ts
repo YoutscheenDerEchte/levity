@@ -139,7 +139,7 @@ function hostReducer(state: ChatState, msg: HostToChat, now: number): ChatState 
       return {
         ...state,
         items: state.items.map((it) => it.kind === "permission" && it.requestId === msg.requestId && !it.resolved
-          ? { ...it, resolved: true, choice: it.choice ?? "cancelled" } : it),
+          ? { ...it, resolved: true, choice: it.choice ?? msg.choice ?? "cancelled" } : it),
       };
     case "agents":
       return { ...state, agents: msg.nodes };

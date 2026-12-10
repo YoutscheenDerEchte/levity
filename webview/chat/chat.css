@@ -85,9 +85,36 @@ body { background: var(--lv-bg); overflow: hidden; }
 .diff-del { color: var(--lv-err); }
 .diff-spacer { flex: 1; }
 .diff-open { font-size: 12px; padding: 2px 8px; }
-.diff-body { margin: 0; padding: 6px 0; max-height: 220px; overflow: auto; }
-.diff-line { padding: 0 10px; white-space: pre-wrap; }
-.diff-line.add { background: var(--vscode-diffEditor-insertedLineBackground, rgba(63,185,80,.12)); }
+/* Gegenüberstellung alt | neu im Chat */
+.sbs {
+  --sbs-del: var(--vscode-diffEditor-removedLineBackground, rgba(248,81,73,.16));
+  --sbs-add: var(--vscode-diffEditor-insertedLineBackground, rgba(63,185,80,.16));
+  --sbs-del-word: var(--vscode-diffEditor-removedTextBackground, rgba(248,81,73,.38));
+  --sbs-add-word: var(--vscode-diffEditor-insertedTextBackground, rgba(63,185,80,.38));
+  --sbs-fill: var(--vscode-diffEditor-diagonalFill, rgba(128,128,128,.22));
+  display: grid; grid-template-columns: 18px minmax(0, 1fr) 18px minmax(0, 1fr);
+  font-size: 12px; line-height: 19px; max-height: 420px; overflow: auto;
+  background: var(--vscode-editor-background);
+}
+.sbs.single { grid-template-columns: 18px minmax(0, 1fr); }
+.sbs-row { display: contents; }
+.sbs-row > .sbs-gut:nth-child(3) { border-left: 2px solid var(--lv-border); }
+.sbs-gut { text-align: center; color: var(--lv-muted); user-select: none; }
+.sbs-code { white-space: pre-wrap; word-break: break-word; padding-right: 8px; min-width: 0; }
+.sbs-gut.del, .sbs-code.del { background: var(--sbs-del); }
+.sbs-gut.add, .sbs-code.add { background: var(--sbs-add); }
+.sbs-gut.del { color: var(--lv-err); }
+.sbs-gut.add { color: var(--lv-ok); }
+.sbs-code mark { color: inherit; border-radius: 2px; }
+.sbs-code.del mark { background: var(--sbs-del-word); }
+.sbs-code.add mark { background: var(--sbs-add-word); }
+.sbs .fill { background: repeating-linear-gradient(-45deg, transparent 0 4px, var(--sbs-fill) 4px 5px); }
+.sbs-skip, .sbs-more {
+  grid-column: 1 / -1; padding: 1px 10px; font-size: 11px; color: var(--lv-muted);
+  background: var(--lv-subtle); font-family: var(--lv-font);
+}
+.sbs-more { border: 0; text-align: left; cursor: pointer; }
+.sbs-more:hover { color: var(--lv-fg); }
 
 /* ---------- Plan ---------- */
 .plan { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }

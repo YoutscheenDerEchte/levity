@@ -7,6 +7,12 @@
 - Paths in tool rows, diffs and subagent cards are shown relative to the workspace; the full path is in the tooltip.
 - New sessions switch to a model with quota left when the default model is used up, and say so.
 - New sessions get a provisional title from the first message until agy names them.
+- Side-by-side diffs right in the chat, like in Claude Code: old on the left, new on the right, changed words highlighted,
+  missing lines hatched, unchanged stretches folded.
+- "Show diff" opens the whole file instead of just the changed snippet. Optional (`levity.openDiffOnEdit`): when agy asks
+  to change a file, also open it in an editor tab with **Accept** / **Reject** in the editor title.
+- A file that agy addresses by its short Windows name (`KM-RUF~1`) and its long name is listed once in the changes card.
+- Clearer Marketplace name and description, more search keywords.
 - "Report a problem" (sidebar footer and command palette) opens a GitHub issue with Levity, agy, VS Code and OS versions filled in – nothing is sent automatically.
 - File links in agy's answers (`file:///…`) are clickable again instead of showing as raw text.
 - The "changed files" card now appears under the answer that made the changes, even when a queued message follows right away.

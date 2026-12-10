@@ -1,5 +1,5 @@
 {
-  "ext.description": "A beautiful agentic chat for the Antigravity CLI (agy): session manager in the sidebar, full chat in the editor.",
+  "ext.description": "Visual agent chat for the Antigravity CLI (agy): subagent cards, live agent map, side-by-side diffs, MCP & plugin catalog, session manager and quota in the sidebar.",
   "view.sidebar": "Sessions",
   "cmd.newSession": "New Session",
   "cmd.refresh": "Refresh",
@@ -25,6 +25,9 @@
   "cmd.manageMcp": "Manage MCP Servers, Plugins & Schedules",
   "cmd.openCatalog": "Browse Plugins & MCP Servers",
   "cmd.reportIssue": "Report a Problem",
+  "cmd.acceptProposal": "Accept Change",
+  "cmd.rejectProposal": "Reject Change",
+  "cfg.openDiffOnEdit": "When agy asks to change a file, additionally open the whole file side by side in an editor tab, with **Accept** and **Reject** in the editor title. (The chat always shows the change side by side.)",
   "cmd.whatsNew": "What's New",
   "cfg.notifications": "Show a notification when agy finishes a longer answer or asks for permission while VS Code is in the background.",
   "cfg.accent": "Accent colour of the Levity views.",

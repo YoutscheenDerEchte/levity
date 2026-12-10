@@ -1,6 +1,6 @@
 {
   "name": "levity",
-  "displayName": "Levity",
+  "displayName": "Levity – Antigravity CLI (agy) Agent Chat",
   "description": "%ext.description%",
   "version": "0.2.1",
   "publisher": "Levity",
@@ -41,7 +41,16 @@
     "subagents",
     "swarm",
     "acp",
-    "ai chat"
+    "agent client protocol",
+    "mcp",
+    "mcp server",
+    "plugins",
+    "agent map",
+    "coding agent",
+    "ai agent",
+    "ai chat",
+    "chat",
+    "diff"
   ],
   "main": "./dist/extension.js",
   "l10n": "./l10n",
@@ -137,6 +146,20 @@
         "category": "Levity"
       },
       {
+        "command": "levity.acceptProposal",
+        "title": "%cmd.acceptProposal%",
+        "category": "Levity",
+        "icon": "$(check)",
+        "enablement": "resourceScheme == levity-proposed"
+      },
+      {
+        "command": "levity.rejectProposal",
+        "title": "%cmd.rejectProposal%",
+        "category": "Levity",
+        "icon": "$(close)",
+        "enablement": "resourceScheme == levity-proposed"
+      },
+      {
         "command": "levity.reportIssue",
         "title": "%cmd.reportIssue%",
         "category": "Levity"
@@ -163,6 +186,16 @@
         }
       ],
       "editor/title": [
+        {
+          "command": "levity.acceptProposal",
+          "when": "resourceScheme == levity-proposed",
+          "group": "navigation@0"
+        },
+        {
+          "command": "levity.rejectProposal",
+          "when": "resourceScheme == levity-proposed",
+          "group": "navigation@1"
+        },
         {
           "command": "levity.exportChat",
           "when": "activeWebviewPanelId == 'levity.chat'",
@@ -222,6 +255,11 @@
             "plan"
           ],
           "markdownDescription": "%cfg.defaultMode%"
+        },
+        "levity.openDiffOnEdit": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "%cfg.openDiffOnEdit%"
         },
         "levity.notifications": {
           "type": "boolean",

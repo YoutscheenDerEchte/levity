@@ -2,7 +2,7 @@
 //
 //   npm run tour                      Rundgang (dunkel), Screenshots nach .tour/shots
 //   npm run tour -- --theme light     helles Theme
-//   npm run tour -- --live            zusätzlich echte agy-Anfrage (verbraucht Kontingent!)
+//   npm run tour -- --live            zusätzlich echte agy-Anfrage (Sonnet, Denkstufe Low – verbraucht trotzdem Kontingent)
 //   npm run tour -- --out media/screenshots --prefix dark-
 //   npm run tour -- --skip catalog,usage   Schritte auslassen (sidebar, catalog, chat, usage, live)
 //
@@ -14,7 +14,6 @@ import { _electron as electron } from "playwright-core";
 import { execFileSync, execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import os from "node:os";
 
 const root = path.resolve(import.meta.dirname, "..");
 const args = process.argv.slice(2);
@@ -26,8 +25,9 @@ const prefix = opt("prefix", "");
 const tourDir = path.join(root, ".tour");
 const ud = path.join(tourDir, "user-data");
 const extDir = path.join(tourDir, "extensions");
-// Arbeitsordner außerhalb des Repos (sonst zeigt die Statusleiste dessen Git-Änderungen), bei jedem Lauf frisch
-const ws = path.join(os.tmpdir(), "levity-tour-workspace");
+// Arbeitsordner neben dem Repo: nicht darin (sonst zeigt die Statusleiste dessen Git-Änderungen) und
+// ohne Benutzernamen im Pfad (der landet sonst in Screenshots). Bei jedem Lauf frisch.
+const ws = path.join(root, "..", "levity-tour-workspace");
 fs.rmSync(ws, { recursive: true, force: true });
 const skip = new Set(String(opt("skip", "")).split(",").filter(Boolean));
 for (const d of [outDir, ud, extDir, ws]) fs.mkdirSync(d, { recursive: true });
@@ -118,6 +118,23 @@ async function submit(chat, text) {
   await typeIn(chat, text); await chat.locator("textarea").press("Enter"); await sleep(500);
   if ((await chat.locator("textarea").inputValue()).trim()) await chat.locator("textarea").press("Enter");
 }
+/** Testläufe schonen das Kontingent: Sonnet mit Denkstufe Low. */
+async function cheapModel(chat) {
+  for (const [cmd, re] of [["/model sonnet", /sonnet/i], ["/effort low", /low/i]]) {
+    const ta = chat.locator("textarea");
+    await ta.click(); await ta.fill(""); await ta.type(cmd, { delay: 15 }); await win.waitForTimeout(700);
+    await ta.press("Enter"); await win.waitForTimeout(1500);
+    if ((await ta.inputValue()).trim()) {
+      await chat.locator(".slash-menu .slash-name, .slash-menu li").filter({ hasText: re }).first().click().catch(() => {});
+      await win.waitForTimeout(800);
+      if ((await ta.inputValue()).trim()) await ta.press("Enter");
+      await win.waitForTimeout(1500);
+    }
+  }
+  const bar = await chat.locator(".composer-bar").innerText();
+  if (!/sonnet/i.test(bar) || !/low/i.test(bar)) throw new Error(`Sonnet/Low nicht gesetzt: ${bar.replace(/\s+/g, " ")}`);
+}
+
 const sessionIds = async (sb) => sb.locator(".sb-row[data-session]").evaluateAll((els) => els.map((e) => e.getAttribute("data-session")));
 
 await win.waitForSelector(".monaco-workbench", { timeout: 60000 });
@@ -154,6 +171,7 @@ await step("chat", async () => {
   await sb.locator(".sb-cta").click();
   chat = await frameWith("textarea", 60000);
   await sleep(6000);
+  await cheapModel(chat);
   await shot("chat-empty");
   await typeIn(chat, "/"); await sleep(1000); await shot("slash-menu");
   await chat.locator("textarea").fill(""); await win.keyboard.press("Escape");

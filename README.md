@@ -8,7 +8,7 @@
 > Levity is an independent open-source project. It is **not affiliated with, endorsed by or sponsored by Google or Anthropic.**
 > "Antigravity" and "Gemini" are trademarks of Google LLC.
 
-<!-- TODO: GIF of the chat with subagent cards and the agent map -->
+![Levity: two subagents at work – live cards in the chat, agent map with messages on the right](media/screenshots/hero.gif)
 
 ![Levity chat: file edit with diff, terminal command with exit badge, changed-files card](media/screenshots/chat-dark.png)
 
@@ -45,6 +45,8 @@ Levity makes it visible:
   paste or drop images; queued messages shown while agy works.
 - **Slash menu** with search and Tab completion: all agy commands plus Levity commands such as
   `/model`, `/export`, `/log`, `/changes`, `/prompts`.
+- **Side-by-side diffs in the chat**: old left, new right, changed words highlighted. "Show diff" opens the whole file
+  in VS Code's diff view; optionally also with **Accept** / **Reject** when agy asks for permission.
 - **Changed files** after every answer, with diff and undo.
 - **Quota warning** before you send to a model with no quota left; new sessions switch to a model that still has quota.
 - Export as Markdown, command log, prompt library, tokens per answer, notifications, accent colours,
@@ -99,6 +101,7 @@ npm run check:brain      # after an agy update: does agy's brain folder still lo
 |---|---|---|
 | `levity.agyPath` | – | Path to `agy`, if it is not found automatically |
 | `levity.defaultModel` / `levity.defaultMode` | – / `default` | Model and mode for new sessions |
+| `levity.openDiffOnEdit` | `false` | Also open an editor tab with Accept / Reject when agy asks to change a file |
 | `levity.notifications` | `true` | Notify when a longer answer finishes or agy needs permission while VS Code is in the background |
 | `levity.accent` | `feather` | Accent colour: feather, ocean, forest, sunset, mono |
 

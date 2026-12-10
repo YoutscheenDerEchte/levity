@@ -1,11 +1,12 @@
 // Darstellung der einzelnen Zeitleisten-Einträge: Gedanken, Werkzeugaufrufe, Pläne, Erlaubnisse.
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ChatToHost, ToolCall } from "../../src/shared/protocol";
 import { commandResult, diffs, duration, inputText, outputText, shortPath, toolSummary } from "./toolSummary";
 import { Icon } from "../shared/Icon";
 import { post } from "../shared/vscode";
 import { t } from "../shared/i18n";
 import { Markdown } from "./Markdown";
+import { sideBySide, type Cell } from "./sideDiff";
 
 const send = (m: ChatToHost) => post(m);
 
@@ -85,7 +86,7 @@ export function ToolBlock({ call, startedAt, endedAt, permission }: { call: Tool
             )}
           </div>
         )}
-        {ds.map((d, i) => <DiffPreview key={i} {...d} />)}
+        {ds.map((d, i) => <DiffPreview key={i} {...d} applied={status === "completed"} />)}
       </div>
     </div>
   );
@@ -101,12 +102,13 @@ function IoRow({ tag, text, error, more, onMore }: { tag: string; text: string; 
   );
 }
 
-export function DiffPreview({ path, oldText, newText }: { path: string; oldText?: string | null; newText: string }) {
-  const oldLines = oldText ? oldText.split("\n") : [];
-  const newLines = newText.split("\n");
-  const added = newLines.filter((l) => !oldLines.includes(l)).length;
-  const removed = oldLines.filter((l) => !newLines.includes(l)).length;
-  const preview = newLines.filter((l) => !oldLines.includes(l)).slice(0, 8);
+const DIFF_ROWS = 24;
+
+export function DiffPreview({ path, oldText, newText, applied }: { path: string; oldText?: string | null; newText: string; applied?: boolean }) {
+  const [all, setAll] = useState(false);
+  const { rows, added, removed } = useMemo(() => sideBySide(oldText ?? "", newText), [oldText, newText]);
+  const isNew = !oldText;
+  const shown = all ? rows : rows.slice(0, DIFF_ROWS);
   return (
     <div className="diff">
       <div className="diff-head">
@@ -115,14 +117,40 @@ export function DiffPreview({ path, oldText, newText }: { path: string; oldText?
         <span className="diff-add">+{added}</span>
         {removed > 0 && <span className="diff-del">−{removed}</span>}
         <span className="diff-spacer" />
-        <button className="lv-btn diff-open" onClick={() => send({ type: "showDiff", path, oldText, newText })}>
+        <button className="lv-btn diff-open" onClick={() => send({ type: "showDiff", path, oldText, newText, applied })}>
           <Icon name="diff" size={12} /> {t("Show diff")}
         </button>
       </div>
-      {preview.length > 0 && (
-        <pre className="diff-body lv-mono">{preview.map((l, i) => <div key={i} className="diff-line add">+ {l}</div>)}</pre>
+      {rows.length > 0 && (
+        <div className={`sbs lv-mono ${isNew ? "single" : ""}`}>
+          {shown.map((r, i) => r.type === "skip"
+            ? <div key={i} className="sbs-skip">⋯ {r.count} {t("unchanged lines")}</div>
+            : <div key={i} className="sbs-row">
+                {!isNew && <DiffCell cell={r.left} />}
+                <DiffCell cell={r.right} />
+              </div>)}
+          {rows.length > DIFF_ROWS && (
+            <button className="sbs-more" onClick={() => setAll(!all)}>
+              {all ? t("Show less") : `+${rows.length - DIFF_ROWS} ${t("more lines")}`}
+            </button>
+          )}
+        </div>
       )}
     </div>
+  );
+}
+
+function DiffCell({ cell }: { cell?: Cell }) {
+  if (!cell) return <><span className="sbs-gut fill" /><span className="sbs-code fill" /></>;
+  const sign = cell.kind === "del" ? "−" : cell.kind === "add" ? "+" : "";
+  return (
+    <>
+      <span className={`sbs-gut ${cell.kind}`}>{sign}</span>
+      <span className={`sbs-code ${cell.kind}`}>
+        {cell.segs.map((s, i) => s.changed ? <mark key={i}>{s.text}</mark> : <span key={i}>{s.text}</span>)}
+        {cell.segs.every((s) => !s.text) && "\u200b"}
+      </span>
+    </>
   );
 }
 
@@ -172,7 +200,7 @@ export function PermissionCard(props: {
     <div className="perm" role="alertdialog" aria-label={`agy ${verb}`}>
       <div className="perm-title"><Icon name="warn" size={13} /> agy {verb}</div>
       <div className="perm-detail lv-mono" title={full}>{kind === "execute" ? detail : `${label}: ${detail}`}</div>
-      {ds.map((d, i) => <DiffPreview key={i} {...d} />)}
+      {ds.map((d, i) => <DiffPreview key={i} {...d} applied={false} />)}
       <div className="perm-actions">
         {allow.map((o, i) => (
           <button key={o.optionId} className={`lv-btn ${i === 0 ? "primary" : "secondary"}`} autoFocus={i === 0}

@@ -72,6 +72,8 @@ export class ChatPanel {
   private ready = false;
   private queue: HostToChat[] = [];
   private permissionSeq = 1;
+  private static seq = 0;
+  private readonly uid = ++ChatPanel.seq; // für die Zuordnung von Vergleichsansichten
   private permissions = new Map<number, (r: PermissionResult) => void>();
   private readonly disposables: vscode.Disposable[] = [];
   private readonly changes = new ChangeTracker();
@@ -178,15 +180,33 @@ export class ChatPanel {
     this.post({ type: "permission", requestId, toolCall, options });
     if (!this.panel.visible) this.panel.reveal(undefined, true);
     if (!vscode.window.state.focused) this.host.notify(this, vscode.l10n.t("agy needs your permission in \"{0}\".", this.title));
-    return new Promise((resolve) => this.permissions.set(requestId, resolve));
+    const result = new Promise<PermissionResult>((resolve) => this.permissions.set(requestId, resolve));
+    // Wie in Claude Code: Änderungen gleich nebeneinander zeigen, Entscheidung auch direkt im Editor
+    const diffs = (toolCall.content ?? []).filter((c) => c.type === "diff") as { path: string; oldText?: string | null; newText: string }[];
+    if (diffs.length && vscode.workspace.getConfiguration("levity").get<boolean>("openDiffOnEdit", false)) {
+      void this.host.diff.propose(this.proposalKey(requestId), diffs, this.panel.viewColumn, (accept) => {
+        const allow = options.find((o) => o.kind === "allow_once") ?? options.find((o) => o.kind.startsWith("allow"));
+        const reject = options.find((o) => o.kind === "reject_once") ?? options.find((o) => !o.kind.startsWith("allow"));
+        const opt = accept ? allow : reject;
+        this.resolvePermission(requestId, opt?.optionId ?? null);
+      });
+    }
+    return result;
+  }
+
+  private proposalKey(requestId: number): string { return `${this.uid}:${requestId}`; }
+
+  private resolvePermission(requestId: number, optionId: string | null): void {
+    this.host.diff.closeProposal(this.proposalKey(requestId));
+    const resolve = this.permissions.get(requestId);
+    if (!resolve) return;
+    this.permissions.delete(requestId);
+    resolve(optionId ? { outcome: { outcome: "selected", optionId } } : { outcome: { outcome: "cancelled" } });
+    this.post({ type: "permissionResolved", requestId, choice: optionId ?? "cancelled" });
   }
 
   cancelPendingPermissions(): void {
-    for (const [id, resolve] of this.permissions) {
-      resolve({ outcome: { outcome: "cancelled" } });
-      this.post({ type: "permissionResolved", requestId: id });
-    }
-    this.permissions.clear();
+    for (const id of [...this.permissions.keys()]) this.resolvePermission(id, null);
   }
 
   reveal(): void { this.panel.reveal(); }
@@ -291,17 +311,9 @@ export class ChatPanel {
       case "cancel":
         this.host.cancel(this);
         break;
-      case "permissionResponse": {
-        const resolve = this.permissions.get(m.requestId);
-        if (resolve) {
-          this.permissions.delete(m.requestId);
-          resolve(m.optionId
-            ? { outcome: { outcome: "selected", optionId: m.optionId } }
-            : { outcome: { outcome: "cancelled" } });
-          this.post({ type: "permissionResolved", requestId: m.requestId });
-        }
+      case "permissionResponse":
+        this.resolvePermission(m.requestId, m.optionId);
         break;
-      }
       case "setConfig":
         await this.host.setConfig(this, m.configId, m.value);
         break;
@@ -309,7 +321,7 @@ export class ChatPanel {
         await this.openLink(m.href);
         break;
       case "showDiff":
-        await this.host.diff.show(m.path, m.oldText, m.newText);
+        await this.host.diff.show(m.path, m.oldText, m.newText, m.applied);
         break;
       case "openAgentMap":
         this.host.openAgentMap(this);

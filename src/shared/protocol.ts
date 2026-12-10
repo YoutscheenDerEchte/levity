@@ -202,7 +202,7 @@ export type HostToChat =
   | { type: "session"; sessionId: string; configOptions: ConfigOption[] }
   | { type: "update"; update: SessionUpdate }
   | { type: "permission"; requestId: number; toolCall: ToolCall; options: PermissionOption[] }
-  | { type: "permissionResolved"; requestId: number }
+  | { type: "permissionResolved"; requestId: number; choice?: string }
   | { type: "turnStart" }
   | { type: "turnEnd"; stopReason: string; usage?: PromptUsage }
   | { type: "replayDone" }
@@ -255,7 +255,7 @@ export type ChatToHost =
   | { type: "permissionResponse"; requestId: number; optionId: string | null }
   | { type: "setConfig"; configId: string; value: string }
   | { type: "openLink"; href: string }
-  | { type: "showDiff"; path: string; oldText?: string | null; newText: string }
+  | { type: "showDiff"; path: string; oldText?: string | null; newText: string; applied?: boolean }
   | { type: "openAgentMap" }
   | { type: "openDefinition"; path: string }
   | { type: "restartSubagent"; agentId: string; model: SubagentModel }

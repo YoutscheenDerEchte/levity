@@ -86,7 +86,7 @@ export function StepRow({ step }: { step: AgentStep }) {
   return (
     <div className={`ag-step ${step.kind}`}>
       <Icon name={icon} size={12} />
-      <span className="ag-step-text" title={step.text}>{(step.text ?? "").split("\n").find((l) => l.trim()) ?? ""}</span>
+      <span className="ag-step-text" title={step.text}>{relText((step.text ?? "").split("\n").find((l) => l.trim()) ?? "")}</span>
     </div>
   );
 }
@@ -96,7 +96,7 @@ export function currentActivity(node: AgentNode): string {
   const s = node.steps[node.steps.length - 1];
   if (!s) return node.prompt?.split("\n")[0] ?? "";
   if (s.kind === "tool") return `${s.tool}${argSummary(s.args) ? ` · ${relText(argSummary(s.args).split("\n")[0])}` : ""}`;
-  return (s.text ?? "").split("\n").find((l) => l.trim()) ?? "";
+  return relText((s.text ?? "").split("\n").find((l) => l.trim()) ?? "");
 }
 
 /** Inhalt des Hover-Popovers: Definition (Markdown) und Auftrag. */

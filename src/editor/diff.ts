@@ -1,35 +1,91 @@
-// Zeigt Dateiänderungen des Agenten in der Vergleichsansicht von VS Code.
-// "vorher" und "nachher" werden als virtuelle Dokumente bereitgestellt.
+// Zeigt Dateiänderungen des Agenten in der Vergleichsansicht von VS Code (links vorher, rechts nachher).
+// "vorher" und "nachher" werden als virtuelle Dokumente bereitgestellt – möglichst die ganze Datei,
+// nicht nur der Ausschnitt, den agy mitschickt.
 import * as vscode from "vscode";
 import { baseName, normalizeAgyPath } from "../util/paths";
+import { reconstruct, type Edit } from "./fullDiff";
 
 export const DIFF_SCHEME = "levity-diff";
+/** Rechte Seite eines Vorschlags, über den noch entschieden wird (Knöpfe in der Titelleiste). */
+export const PROPOSED_SCHEME = "levity-proposed";
+
+interface Proposal { key: string; decide: (accept: boolean) => void }
 
 export class DiffContentProvider implements vscode.TextDocumentContentProvider {
   private contents = new Map<string, string>();
   private counter = 0;
+  private proposals = new Map<string, Proposal>(); // rechte URI → Vorschlag
 
   provideTextDocumentContent(uri: vscode.Uri): string {
     return this.contents.get(uri.query) ?? "";
   }
 
-  private put(text: string, fileName: string): vscode.Uri {
+  private put(text: string, fileName: string, scheme = DIFF_SCHEME): vscode.Uri {
     const key = String(++this.counter);
     this.contents.set(key, text);
     // Dateiname im Pfad, damit VS Code die Sprache (Syntaxfarben) erkennt
-    return vscode.Uri.from({ scheme: DIFF_SCHEME, path: "/" + fileName, query: key });
+    return vscode.Uri.from({ scheme, path: "/" + fileName, query: key });
   }
 
-  async show(path: string, oldText: string | null | undefined, newText: string): Promise<void> {
+  private async readDisk(file: string): Promise<string | undefined> {
+    try { return new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.file(file))); }
+    catch { return undefined; }
+  }
+
+  /** Ganze Datei vorher/nachher; sonst nur die Ausschnitte. */
+  private async sides(file: string, edits: Edit[], applied?: boolean): Promise<{ before: string; after: string }> {
+    const full = reconstruct(await this.readDisk(file), edits, applied);
+    if (full) return full;
+    return { before: edits.map((e) => e.oldText ?? "").join("\n…\n"), after: edits.map((e) => e.newText).join("\n…\n") };
+  }
+
+  /** „Diff anzeigen“ im Chat. applied: Änderung ist schon auf der Platte (Werkzeug fertig). */
+  async show(path: string, oldText: string | null | undefined, newText: string, applied?: boolean): Promise<void> {
     const file = normalizeAgyPath(path);
     const name = baseName(file);
-    let before = oldText ?? "";
-    if (oldText == null) {
-      // Kein oldText geliefert: neue Datei → leer lassen
-      before = "";
+    const { before, after } = await this.sides(file, [{ oldText, newText }], applied);
+    await vscode.commands.executeCommand("vscode.diff", this.put(before, name), this.put(after, name), `${name} (Levity)`, { preview: true });
+  }
+
+  /**
+   * agy möchte Dateien ändern: Vergleichsansicht je Datei öffnen, mit „Übernehmen“/„Ablehnen“ in der Titelleiste.
+   * Wird in der Gruppe des Chats geöffnet – dort ist genug Platz für die Ansicht nebeneinander.
+   */
+  async propose(key: string, diffs: { path: string; oldText?: string | null; newText: string }[], viewColumn: vscode.ViewColumn | undefined, decide: (accept: boolean) => void): Promise<void> {
+    const byFile = new Map<string, Edit[]>();
+    for (const d of diffs) {
+      const file = normalizeAgyPath(d.path);
+      byFile.set(file, [...(byFile.get(file) ?? []), { oldText: d.oldText, newText: d.newText }]);
     }
-    const left = this.put(before, name);
-    const right = this.put(newText, name);
-    await vscode.commands.executeCommand("vscode.diff", left, right, `${name} (Levity)`, { preview: true });
+    for (const [file, edits] of byFile) {
+      const name = baseName(file);
+      const { before, after } = await this.sides(file, edits, false);
+      const right = this.put(after, name, PROPOSED_SCHEME);
+      this.proposals.set(right.toString(), { key, decide });
+      await vscode.commands.executeCommand("vscode.diff", this.put(before, name), right,
+        vscode.l10n.t("{0} – agy's proposed change", name), { preview: false, viewColumn });
+    }
+  }
+
+  /** Knopf in der Titelleiste (oder Befehl): Entscheidung an den Chat weitergeben. */
+  decide(uri: vscode.Uri | undefined, accept: boolean): void {
+    const target = uri?.scheme === PROPOSED_SCHEME ? uri : this.activeProposalUri();
+    const p = target && this.proposals.get(target.toString());
+    if (p) p.decide(accept); // der Chat ruft danach closeProposal auf
+  }
+
+  private activeProposalUri(): vscode.Uri | undefined {
+    const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+    return input instanceof vscode.TabInputTextDiff && input.modified.scheme === PROPOSED_SCHEME ? input.modified : undefined;
+  }
+
+  /** Vorschlag erledigt (im Chat oder im Editor entschieden): Tabs schließen. */
+  closeProposal(key: string): void {
+    const uris = new Set([...this.proposals].filter(([, p]) => p.key === key).map(([u]) => u));
+    if (!uris.size) return;
+    for (const u of uris) this.proposals.delete(u);
+    const tabs = vscode.window.tabGroups.all.flatMap((g) => g.tabs)
+      .filter((t) => t.input instanceof vscode.TabInputTextDiff && uris.has(t.input.modified.toString()));
+    if (tabs.length) void vscode.window.tabGroups.close(tabs, true);
   }
 }

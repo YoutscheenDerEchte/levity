@@ -84,5 +84,6 @@
   "Add": "Hinzufügen",
   "Requires {0}.": "Benötigt {0}.",
   "Add the MCP server \"{0}\"?": "MCP-Server „{0}“ hinzufügen?",
-  "{0} has no quota left – this session uses {1}.": "{0} hat kein Kontingent mehr – diese Sitzung nutzt {1}."
+  "{0} has no quota left – this session uses {1}.": "{0} hat kein Kontingent mehr – diese Sitzung nutzt {1}.",
+  "{0} – agy's proposed change": "{0} – Änderungsvorschlag von agy"
 }

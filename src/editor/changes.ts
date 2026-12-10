@@ -60,6 +60,15 @@ function splitLines(s: string): string[] {
   return lines;
 }
 
+/**
+ * Gleiche Datei, gleicher Schlüssel: Windows-Kurznamen (KM-RUF~1) und Groß-/Kleinschreibung
+ * werden über den echten Pfad aufgelöst – auch für Dateien, die es noch nicht gibt (über den Ordner).
+ */
+export function canonicalPath(file: string): string {
+  try { return fs.realpathSync.native(file); } catch { /* gibt es (noch) nicht */ }
+  try { return path.join(fs.realpathSync.native(path.dirname(file)), path.basename(file)); } catch { return file; }
+}
+
 interface Entry { file: string; before: Snapshot }
 export interface RecordedChange { file: string; before: Snapshot; after: string | null }
 
@@ -82,9 +91,9 @@ export class ChangeTracker {
     for (const l of u.locations ?? []) if (typeof l?.path === "string") paths.add(normalizeAgyPath(l.path));
     for (const d of diffs) paths.add(normalizeAgyPath(d.path));
     for (const p of paths) {
-      const file = path.normalize(p);
+      const file = canonicalPath(path.normalize(p));
       const key = pathKey(file);
-      const diff = diffs.find((d) => pathKey(d.path) === key);
+      const diff = diffs.find((d) => pathKey(canonicalPath(path.normalize(normalizeAgyPath(d.path)))) === key);
       const known = this.entries.get(key);
       if (!known) {
         // Zu spät gesehen (schon geschrieben)? Dann nur der oldText aus dem Diff.

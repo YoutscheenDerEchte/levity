@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import { SessionManager } from "./sessions/manager";
 import { SidebarProvider } from "./views/sidebar";
-import { DIFF_SCHEME } from "./editor/diff";
+import { DIFF_SCHEME, PROPOSED_SCHEME } from "./editor/diff";
 import { createStatusBar } from "./views/statusBar";
 import type { ChatPanel } from "./views/chatPanel";
 
@@ -16,6 +16,9 @@ export function activate(context: vscode.ExtensionContext): void {
     createStatusBar(manager),
     vscode.window.registerWebviewViewProvider("levity.sidebar", sidebar, { webviewOptions: { retainContextWhenHidden: true } }),
     vscode.workspace.registerTextDocumentContentProvider(DIFF_SCHEME, manager.diff),
+    vscode.workspace.registerTextDocumentContentProvider(PROPOSED_SCHEME, manager.diff),
+    vscode.commands.registerCommand("levity.acceptProposal", (uri?: vscode.Uri) => manager.diff.decide(uri, true)),
+    vscode.commands.registerCommand("levity.rejectProposal", (uri?: vscode.Uri) => manager.diff.decide(uri, false)),
     vscode.commands.registerCommand("levity.newSession", () => manager.newSession()),
     vscode.commands.registerCommand("levity.refresh", () => manager.refreshAll()),
     vscode.commands.registerCommand("levity.login", () => manager.login()),
