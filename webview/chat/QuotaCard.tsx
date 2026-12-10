@@ -6,7 +6,7 @@ import { Icon } from "../shared/Icon";
 
 export function QuotaCard({ groups, error, loading }: { groups?: UsageGroup[]; error?: string; loading?: boolean }) {
   return (
-    <div className="tl-row quota-card">
+    <div className="tl-row usage-card">
       <Bullet tone={error ? "err" : "muted"} />
       <div className="tl-body">
         <div className="qc-title">{t("Usage")}</div>

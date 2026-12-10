@@ -7,6 +7,8 @@ import { Icon } from "../shared/Icon";
 
 const send = (m: CatalogToHost) => post(m);
 const ALL = "__all";
+/** Kategorien kommen gemischt („research“, „Developer Tools“) – einheitlich mit großem Anfangsbuchstaben. */
+const catName = (c: string) => c.charAt(0).toUpperCase() + c.slice(1);
 
 export function App() {
   const [tab, setTab] = useState<CatalogTab>("plugins");
@@ -17,11 +19,15 @@ export function App() {
   const [installed, setInstalled] = useState<{ plugins: string[]; mcp: string[]; busy?: string }>({ plugins: [], mcp: [] });
   const [query, setQuery] = useState("");
   const [cat, setCat] = useState(ALL);
+  const [workspace, setWorkspace] = useState<string | undefined>();
 
   useEffect(() => {
     const off = onHostMessage<HostToCatalog>((m) => {
       if (m.type === "init") { setLocale(m.locale); if (m.tab) setTab(m.tab); }
-      if (m.type === "catalog") { setPlugins(m.plugins); setMcp(m.mcp); setErrors(m.errors); setLoading(m.loading); }
+      if (m.type === "catalog") {
+        setPlugins(m.plugins.map((p) => ({ ...p, categories: [...new Set(p.categories.map(catName))] })));
+        setMcp(m.mcp); setErrors(m.errors); setLoading(m.loading); setWorkspace(m.workspace);
+      }
       if (m.type === "installed") setInstalled(m);
     });
     send({ type: "ready" });
@@ -86,7 +92,7 @@ export function App() {
       {tab === "mcp" && (
         <>
           <div className="cat-h2"><Icon name="star" size={12} /> {t("Recommended MCP servers")}</div>
-          <div className="cat-grid">{mcpShown.map((m) => <McpCard key={m.name} m={m} installed={installed} />)}</div>
+          <div className="cat-grid">{mcpShown.map((m) => <McpCard key={m.name} m={m} installed={installed} workspace={workspace} />)}</div>
           {!mcpShown.length && <div className="cat-empty">{t("No matches.")}</div>}
           <p className="cat-note">{t("Many services (Supabase, Sentry, Figma, Notion, Linear …) bring their MCP server as a plugin – see the Plugins tab.")}</p>
         </>
@@ -134,7 +140,7 @@ function PluginCard({ p, installed }: { p: CatalogPlugin; installed: { plugins: 
   );
 }
 
-function McpCard({ m, installed }: { m: CatalogMcp; installed: { mcp: string[]; busy?: string } }) {
+function McpCard({ m, installed, workspace }: { m: CatalogMcp; installed: { mcp: string[]; busy?: string }; workspace?: string }) {
   const isIn = installed.mcp.includes(m.name);
   const busy = installed.busy === m.name;
   return (
@@ -147,7 +153,7 @@ function McpCard({ m, installed }: { m: CatalogMcp; installed: { mcp: string[]; 
         </div>
       </div>
       <div className="cat-desc">{t(m.description)}</div>
-      <div className="cat-cmd">{m.url ?? m.command?.join(" ")}</div>
+      <div className="cat-cmd">{m.url ?? m.command?.map((a) => a.replace("{workspace}", workspace ?? t("<workspace folder>"))).join(" ")}</div>
       <div className="cat-actions">
         {m.homepage && <button className="cat-link" onClick={() => send({ type: "openLink", href: m.homepage! })}>{t("Website")}</button>}
         <span className="spacer" />

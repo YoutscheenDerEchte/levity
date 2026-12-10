@@ -49,6 +49,8 @@ export interface TranscriptState {
   firstAt?: string;
   lastAt?: string;
   lastOpen: boolean; // letzter Schritt nicht abgeschlossen (status != DONE)
+  /** Letzter Schritt ist eine fertige Modell-Antwort ohne Werkzeugaufrufe: der Agent hat seinen Durchlauf beendet. */
+  turnDone?: boolean;
 }
 
 export function emptyTranscript(): TranscriptState {
@@ -61,6 +63,8 @@ export function applyTranscriptLine(st: TranscriptState, line: any): void {
   const at: string | undefined = line.created_at;
   if (at) { st.firstAt ??= at; st.lastAt = at; }
   st.lastOpen = line.status !== undefined && line.status !== "DONE";
+  st.turnDone = line.type === "PLANNER_RESPONSE" && line.status === "DONE" &&
+    !(Array.isArray(line.tool_calls) && line.tool_calls.length > 0);
   if (typeof line.input_tokens === "number") st.tokens.input += line.input_tokens;
   if (typeof line.output_tokens === "number") st.tokens.output += line.output_tokens;
   if (typeof line.cache_read_tokens === "number") st.tokens.cache += line.cache_read_tokens;
@@ -166,11 +170,13 @@ export function readMessages(dir: string): MessageRecord[] {
   return out.sort((a, b) => a.at.localeCompare(b.at));
 }
 
-export function mapState(raw: string | undefined, lastAt: string | undefined, lastOpen: boolean, now = Date.now()): AgentState {
+export function mapState(raw: string | undefined, lastAt: string | undefined, lastOpen: boolean, now = Date.now(), turnDone = false): AgentState {
   const r = (raw ?? "").toUpperCase();
   if (/FAIL|ERROR/.test(r)) return "failed";
   if (/KILL/.test(r)) return "killed";
   if (/DEAD|TERMINAT|DONE|COMPLETE|FINISH|STOP/.test(r)) return "done";
+  // agy lässt Unteragenten dauerhaft auf ALIVE; das Ende erkennt man an der letzten Transcript-Zeile.
+  if (turnDone && !lastOpen) return r.includes("ALIVE") ? "idle" : "done";
   const recent = lastAt ? now - new Date(lastAt).getTime() < RUNNING_WINDOW_MS : false;
   if (lastOpen || recent) return "running";
   return r.includes("ALIVE") ? "idle" : "unknown";
@@ -222,7 +228,7 @@ export class BrainReader {
         nodes.push({
           id: sub.id, parentId, toolCallId: spawn?.toolCallId,
           typeName: sub.typeName, role: sub.role,
-          state: mapState(sub.rawState, t.lastAt, t.lastOpen, now), rawState: sub.rawState,
+          state: mapState(sub.rawState, t.lastAt, t.lastOpen, now, t.turnDone), rawState: sub.rawState,
           prompt: spawn?.prompt ?? spawn?.text,
           requestedModel: spawn?.model, workspaceMode: spawn?.workspace,
           startedAt: t.firstAt ?? spawn?.at, lastActivityAt: t.lastAt, model: t.model,

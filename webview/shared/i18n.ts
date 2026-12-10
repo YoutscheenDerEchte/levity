@@ -11,6 +11,7 @@ const de: Record<string, string> = {
   "Start a new session to talk to agy.": "Starten Sie eine neue Sitzung, um mit agy zu sprechen.",
   "Resets": "Zurückgesetzt",
   "Usage": "Kontingent",
+  "<workspace folder>": "<Arbeitsordner>",
   "Discover plugins & MCP servers": "Plugins & MCP-Server entdecken",
   "Plugins & MCP servers": "Plugins & MCP-Server",
   "Manage installed": "Installierte verwalten",

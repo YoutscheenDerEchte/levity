@@ -6,6 +6,10 @@ import type { ChatToHost } from "../../src/shared/protocol";
 // html:false → rohes HTML aus Modellantworten wird escaped (Schutz vor Einschleusung)
 const md = new MarkdownIt({ html: false, linkify: true, breaks: false, typographer: false });
 
+// agy verlinkt Dateien als file:///…; markdown-it lehnt file: standardmäßig ab und zeigt dann Rohtext.
+// Erlaubt sind http(s), file, mailto und relative Ziele – geöffnet wird ohnehin nur über den Host (href="#").
+md.validateLink = (url) => !/^\s*(javascript|vbscript|data):/i.test(url);
+
 // Links: Dateilinks kurz anzeigen, alle Klicks an den Host geben
 const defaultLinkOpen = md.renderer.rules.link_open ?? ((tokens, idx, opts, _env, self) => self.renderToken(tokens, idx, opts));
 md.renderer.rules.link_open = (tokens, idx, opts, env, self) => {

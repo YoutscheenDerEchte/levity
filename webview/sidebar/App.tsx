@@ -47,7 +47,7 @@ export function App() {
         <Account state={state} />
       </Section>
 
-      <Section title={t("Session manager")} count={state.sessions.length || undefined} open={ui.sessionsOpen} onToggle={() => setUi({ ...ui, sessionsOpen: !ui.sessionsOpen })}>
+      <Section title={t("Session manager")} count={visibleSessions(state, ui).length || undefined} open={ui.sessionsOpen} onToggle={() => setUi({ ...ui, sessionsOpen: !ui.sessionsOpen })}>
         <SessionList state={state} ui={ui} setUi={setUi} />
       </Section>
 
@@ -262,15 +262,18 @@ function UsageGroupView({ group }: { group: UsageGroup }) {
   );
 }
 
+/** Die Sitzungen, die die Liste gerade zeigt (Bereich + Suche) – auch für die Zahl im Abschnittskopf. */
+function visibleSessions(state: SidebarState, ui: UiState): SessionListItem[] {
+  const key = (p?: string) => (p ?? "").replace(/^\/([A-Za-z]:)/, "$1").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  let list = state.sessions;
+  if (ui.scope === "workspace" && state.workspaceCwd) list = list.filter((s) => s.open || key(s.cwd) === key(state.workspaceCwd));
+  if (ui.query) list = list.filter((s) => s.title.toLowerCase().includes(ui.query.toLowerCase()));
+  return list;
+}
+
 function SessionList({ state, ui, setUi }: { state: SidebarState; ui: UiState; setUi: (u: UiState) => void }) {
   const [searching, setSearching] = useState(!!ui.query);
-  const sessions = useMemo(() => {
-    const key = (p?: string) => (p ?? "").replace(/^\/([A-Za-z]:)/, "$1").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-    let list = state.sessions;
-    if (ui.scope === "workspace" && state.workspaceCwd) list = list.filter((s) => s.open || key(s.cwd) === key(state.workspaceCwd));
-    if (ui.query) list = list.filter((s) => s.title.toLowerCase().includes(ui.query.toLowerCase()));
-    return list;
-  }, [state, ui]);
+  const sessions = useMemo(() => visibleSessions(state, ui), [state, ui]);
   const activeCount = state.sessions.filter((s) => s.open).length;
 
   return (

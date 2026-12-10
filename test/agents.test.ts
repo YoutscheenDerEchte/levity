@@ -164,3 +164,18 @@ test("layoutTree centers parents over children and survives cycles", () => {
   assert.equal(cyc.pos.size, 0); // kein Wurzelknoten → nichts platziert, aber kein Absturz
   assert.match(edgePath({ x: 0, y: 0 }, { x: 0, y: 100 }, o), /^M 50 50 C/);
 });
+
+test("Unteragent mit beendetem Durchlauf gilt sofort als wartend, nicht als laufend", async () => {
+  const { applyTranscriptLine } = await import("../src/agents/brain");
+  const now = Date.parse("2026-12-09T10:00:10Z");
+  const st = emptyTranscript();
+  applyTranscriptLine(st, { step_index: 1, type: "PLANNER_RESPONSE", status: "DONE", created_at: "2026-12-09T10:00:08Z", tool_calls: [{ name: "write_file", args: {} }] });
+  assert.equal(st.turnDone, false, "Antwort mit Werkzeugaufruf: es geht weiter");
+  assert.equal(mapState("SUBAGENT_STATE_ALIVE", st.lastAt, st.lastOpen, now, st.turnDone), "running");
+  applyTranscriptLine(st, { step_index: 2, type: "PLANNER_RESPONSE", status: "DONE", created_at: "2026-12-09T10:00:09Z", content: "Fertig." });
+  assert.equal(st.turnDone, true);
+  assert.equal(mapState("SUBAGENT_STATE_ALIVE", st.lastAt, st.lastOpen, now, st.turnDone), "idle");
+  assert.equal(mapState(undefined, st.lastAt, st.lastOpen, now, st.turnDone), "done");
+  applyTranscriptLine(st, { step_index: 3, type: "SYSTEM_MESSAGE", created_at: "2026-12-09T10:00:10Z", content: "neue Nachricht" });
+  assert.equal(st.turnDone, false, "neue Nachricht weckt den Agenten wieder");
+});

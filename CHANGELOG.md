@@ -1,6 +1,15 @@
 # Changelog
 
-## 0.2.0 – unreleased
+## 0.2.1 – unreleased
+
+- File links in agy's answers (`file:///…`) are clickable again instead of showing as raw text.
+- The "changed files" card now appears under the answer that made the changes, even when a queued message follows right away.
+- Subagents show "waiting" as soon as they finish their turn (agy keeps them "alive", so they looked busy for up to 20 seconds).
+- `/usage` card uses the full width and no longer inherits the yellow quota-warning frame.
+- The session count in the sidebar matches the visible list (workspace / all / search).
+- Catalog: MCP commands show the real workspace folder; category names are capitalised consistently.
+
+## 0.2.0 – 2026-12-10
 
 - Subagents become visible: live cards in the chat (steps, status, tokens, nested agents),
   hover shows the agent's definition (Markdown) and brief.

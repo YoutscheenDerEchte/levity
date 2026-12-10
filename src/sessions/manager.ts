@@ -213,7 +213,7 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
   }
 
   private catalogMessage(): HostToCatalog {
-    return { type: "catalog", plugins: this.catalogData.plugins, mcp: RECOMMENDED_MCP, errors: this.catalogData.errors, loading: this.catalogData.loading };
+    return { type: "catalog", plugins: this.catalogData.plugins, mcp: RECOMMENDED_MCP, errors: this.catalogData.errors, loading: this.catalogData.loading, workspace: this.workspaceCwd };
   }
 
   private catalogInstalled(): HostToCatalog {
@@ -731,10 +731,19 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
     panel.post({ type: "turnStart" });
     this.watchers.get(panel.sessionId)?.poke();
     this.changed.fire();
+    // Die Änderungskarte muss VOR turnEnd ankommen: Mit turnEnd schickt der Chat sofort
+    // die nächste Nachricht aus der Warteschlange ab, sonst landet die Karte darunter.
+    let changesShown = false;
+    const showChanges = () => {
+      if (changesShown) return;
+      changesShown = true;
+      try { panel.endTurn(); } catch (e) { this.output.warn(`changes: ${errorText(e)}`); }
+    };
     try {
       const conn = await this.connection();
       const blocks = promptBlocks(text, mentions, extras, this.editorCtx.current);
       const res = await conn.request<any>("session/prompt", { sessionId: panel.sessionId, prompt: blocks });
+      showChanges();
       panel.post({ type: "turnEnd", stopReason: res?.stopReason ?? "end_turn", usage: res?.usage });
       if (Date.now() - started >= NOTIFY_AFTER_MS && (!vscode.window.state.focused || !panel.panel.visible) && res?.stopReason !== "cancelled") {
         this.notify(panel, vscode.l10n.t("agy has finished in \"{0}\".", panel.title));
@@ -742,9 +751,10 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
     } catch (e) {
       this.noteAuthError(e);
       panel.post({ type: "error", message: errorText(e) });
+      showChanges();
       panel.post({ type: "turnEnd", stopReason: "error" });
     } finally {
-      try { panel.endTurn(); } catch (e) { this.output.warn(`changes: ${errorText(e)}`); }
+      showChanges();
       panel.busy = false;
       this.changed.fire();
       void this.refreshUsage();

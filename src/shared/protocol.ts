@@ -356,7 +356,7 @@ export interface CatalogMcp {
 
 export type HostToCatalog =
   | { type: "init"; locale: string; tab?: CatalogTab }
-  | { type: "catalog"; plugins: CatalogPlugin[]; mcp: CatalogMcp[]; errors: string[]; loading: boolean }
+  | { type: "catalog"; plugins: CatalogPlugin[]; mcp: CatalogMcp[]; errors: string[]; loading: boolean; workspace?: string }
   | { type: "installed"; plugins: string[]; mcp: string[]; busy?: string }
   | ThemeMessage;
 
