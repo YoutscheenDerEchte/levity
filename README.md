@@ -2,12 +2,25 @@
 
 **A calm, visual agent chat for the Antigravity CLI (`agy`) in VS Code – with a real overview of every agent at work.**
 
-> **Preview.** Levity is young: expect rough edges, and please report them.
+> **Preview.** Levity is young: expect rough edges, and please report them
+> (sidebar → bug icon, or **Levity: Report a Problem** – opens a GitHub issue with your versions filled in).
 >
 > Levity is an independent open-source project. It is **not affiliated with, endorsed by or sponsored by Google or Anthropic.**
 > "Antigravity" and "Gemini" are trademarks of Google LLC.
 
 <!-- TODO: GIF of the chat with subagent cards and the agent map -->
+
+![Levity chat: file edit with diff, terminal command with exit badge, changed-files card](media/screenshots/chat-dark.png)
+
+<table>
+  <tr>
+    <td><img src="media/screenshots/chat-light.png" alt="The same chat in a light theme"></td>
+    <td><img src="media/screenshots/slash-menu.png" alt="Slash menu with Levity and agy commands"></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="media/screenshots/catalog.png" alt="Plugins & MCP servers catalog"></td>
+  </tr>
+</table>
 
 ## Why Levity
 
@@ -27,12 +40,13 @@ Levity makes it visible:
 - **Plugins & MCP servers**: browse agy's official and partner plugin catalogs (search, categories, recommendations
   for developers) and a curated list of proven MCP servers – install with one click (`/plugins`).
 - **Chat in an editor tab**: Markdown, thinking, tool calls, permission cards, plans, diffs in VS Code's diff view.
+  Terminal output without agy's filler lines and with an exit-code badge; paths shown relative to the workspace.
 - **Composer**: model, mode and thinking level; `@` files; the active file, selection and problems as context chips;
   paste or drop images; queued messages shown while agy works.
 - **Slash menu** with search and Tab completion: all agy commands plus Levity commands such as
   `/model`, `/export`, `/log`, `/changes`, `/prompts`.
 - **Changed files** after every answer, with diff and undo.
-- **Quota warning** before you send to a model with no quota left.
+- **Quota warning** before you send to a model with no quota left; new sessions switch to a model that still has quota.
 - Export as Markdown, command log, prompt library, tokens per answer, notifications, accent colours,
   setup assistant for installing and signing in to agy.
 - English and German.
@@ -67,6 +81,17 @@ Levity only **reads** this folder; it never writes to it.
   plugin catalogs from `www.gstatic.com` (the same files `agy plugin install` uses). Nothing is sent along.
 - Your prompts go only to agy, which talks to Google's services under your account.
 - Settings and saved prompts stay in VS Code's local storage.
+
+## Development
+
+```sh
+npm ci
+npm run typecheck && npm test
+npm run package          # builds levity-<version>.vsix
+npm run tour             # opens an isolated VS Code with the newest .vsix and saves screenshots to .tour/shots
+npm run tour -- --live   # … including a real agy prompt (uses quota; the session is deleted afterwards)
+npm run check:brain      # after an agy update: does agy's brain folder still look the way Levity reads it?
+```
 
 ## Settings
 

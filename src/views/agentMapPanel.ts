@@ -49,7 +49,7 @@ export class AgentMapPanel {
     switch (m.type) {
       case "ready":
         this.ready = true;
-        void this.panel.webview.postMessage({ type: "init", title: this.title, locale: vscode.env.language } satisfies HostToAgentMap);
+        void this.panel.webview.postMessage({ type: "init", title: this.title, locale: vscode.env.language, workspace: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath } satisfies HostToAgentMap);
         if (this.pending) { void this.panel.webview.postMessage(this.pending); this.pending = undefined; }
         for (const x of this.extra.splice(0)) void this.panel.webview.postMessage(x);
         break;

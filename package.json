@@ -2,7 +2,7 @@
   "name": "levity",
   "displayName": "Levity",
   "description": "%ext.description%",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "Levity",
   "license": "MIT",
   "repository": {
@@ -134,6 +134,11 @@
       {
         "command": "levity.whatsNew",
         "title": "%cmd.whatsNew%",
+        "category": "Levity"
+      },
+      {
+        "command": "levity.reportIssue",
+        "title": "%cmd.reportIssue%",
         "category": "Levity"
       }
     ],
@@ -298,6 +303,8 @@
     "watch:webview": "vite build --watch",
     "typecheck": "tsc --noEmit -p .",
     "test": "tsx --test test/*.test.ts",
+    "tour": "node scripts/tour.mjs",
+    "check:brain": "tsx scripts/check-brain.ts",
     "package": "npm run build && vsce package --no-dependencies",
     "publish:openvsx": "ovsx publish --no-dependencies",
     "publish:marketplace": "vsce publish --no-dependencies"
@@ -313,6 +320,7 @@
     "esbuild": "^0.28.2",
     "markdown-it": "^15.0.3",
     "ovsx": "^1.5.0",
+    "playwright-core": "^1.65.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tsx": "^4.23.15",

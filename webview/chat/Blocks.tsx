@@ -1,7 +1,7 @@
 // Darstellung der einzelnen Zeitleisten-Einträge: Gedanken, Werkzeugaufrufe, Pläne, Erlaubnisse.
 import { useEffect, useState } from "react";
 import type { ChatToHost, ToolCall } from "../../src/shared/protocol";
-import { diffs, duration, fileName, inputText, outputText, toolSummary } from "./toolSummary";
+import { commandResult, diffs, duration, inputText, outputText, shortPath, toolSummary } from "./toolSummary";
 import { Icon } from "../shared/Icon";
 import { post } from "../shared/vscode";
 import { t } from "../shared/i18n";
@@ -37,13 +37,17 @@ export function ThoughtBlock({ text, startedAt, endedAt }: { text: string; start
   );
 }
 
-export function ToolBlock({ call, startedAt, endedAt }: { call: ToolCall; startedAt: number; endedAt?: number }) {
+export type PermissionBadge = "allowed" | "denied" | "cancelled";
+
+export function ToolBlock({ call, startedAt, endedAt, permission }: { call: ToolCall; startedAt: number; endedAt?: number; permission?: PermissionBadge }) {
   const [expanded, setExpanded] = useState(false);
-  const { label, detail, icon } = toolSummary(call);
+  const { label, detail, icon, full } = toolSummary(call);
   const status = call.status ?? "in_progress";
   const tone = status === "completed" ? "ok" : status === "failed" ? "err" : status === "pending" ? "muted" : "run";
   const inp = inputText(call);
-  const out = outputText(call);
+  const cmd = call.kind === "execute" ? commandResult(call) : undefined;
+  const out = cmd ? cmd.text : outputText(call);
+  const exitCode = cmd?.exitCode;
   const ds = diffs(call);
   const showIn = !!inp && call.kind !== "edit" && call.kind !== "read" && inp !== detail;
   const outLines = out?.split("\n") ?? [];
@@ -56,7 +60,18 @@ export function ToolBlock({ call, startedAt, endedAt }: { call: ToolCall; starte
         <div className="tool-head">
           <Icon name={icon} size={13} />
           <span className="tool-label">{label}</span>
-          <span className="tool-detail lv-mono" title={detail}>{detail}</span>
+          <span className="tool-detail lv-mono" title={full}>{detail}</span>
+          {permission && (
+            <span className={`tool-badge ${permission === "allowed" ? "ok" : "err"}`}>
+              <Icon name={permission === "allowed" ? "check" : "x"} size={10} />
+              {permission === "allowed" ? t("allowed") : permission === "cancelled" ? t("cancelled") : t("denied")}
+            </span>
+          )}
+          {exitCode !== undefined && (
+            <span className={`tool-badge ${exitCode === 0 ? "ok" : "err"}`} title={`${t("Exit code")} ${exitCode}`}>
+              {exitCode === 0 ? "✓" : "✗"} {exitCode}
+            </span>
+          )}
           {endedAt && <span className="tool-time">{duration(endedAt - startedAt)}</span>}
         </div>
         {(showIn || out || (call.kind === "execute" && inp)) && (
@@ -64,7 +79,7 @@ export function ToolBlock({ call, startedAt, endedAt }: { call: ToolCall; starte
             {call.kind === "execute" && inp && inp !== detail && <IoRow tag="IN" text={inp} />}
             {showIn && call.kind !== "execute" && <IoRow tag="IN" text={inp!} />}
             {out && (
-              <IoRow tag="OUT" text={truncated ? outLines.slice(0, 6).join("\n") : out} error={status === "failed"}
+              <IoRow tag="OUT" text={truncated ? outLines.slice(0, 6).join("\n") : out} error={status === "failed" || (exitCode !== undefined && exitCode !== 0)}
                 more={outLines.length > 6 ? (expanded ? "−" : `+${outLines.length - 6}`) : undefined}
                 onMore={() => setExpanded(!expanded)} />
             )}
@@ -96,7 +111,7 @@ export function DiffPreview({ path, oldText, newText }: { path: string; oldText?
     <div className="diff">
       <div className="diff-head">
         <Icon name="file" size={12} />
-        <span className="lv-mono">{fileName(path)}</span>
+        <span className="lv-mono" title={path}>{shortPath(path)}</span>
         <span className="diff-add">+{added}</span>
         {removed > 0 && <span className="diff-del">−{removed}</span>}
         <span className="diff-spacer" />
@@ -134,7 +149,7 @@ export function PermissionCard(props: {
   requestId: number; toolCall: ToolCall; options: { optionId: string; name: string; kind: string }[];
   resolved: boolean; choice?: string; onChoose: (requestId: number, optionId: string | null) => void;
 }) {
-  const { label, detail } = toolSummary(props.toolCall);
+  const { label, detail, full } = toolSummary(props.toolCall);
   const kind = props.toolCall.kind;
   const verb = kind === "execute" ? t("wants to run") : kind === "edit" ? t("wants to edit") : t("needs permission");
   const ds = diffs(props.toolCall);
@@ -147,7 +162,7 @@ export function PermissionCard(props: {
       <div className="tl-row">
         <Bullet tone={ok ? "ok" : "err"} />
         <div className="tl-body perm-done lv-muted">
-          {label} <span className="lv-mono">{detail}</span> · {ok ? t("Allow") : props.choice === "cancelled" ? t("Cancelled") : t("Deny")}
+          {label} <span className="lv-mono" title={full}>{detail}</span> · {ok ? t("Allow") : props.choice === "cancelled" ? t("Cancelled") : t("Deny")}
         </div>
       </div>
     );
@@ -156,7 +171,7 @@ export function PermissionCard(props: {
   return (
     <div className="perm" role="alertdialog" aria-label={`agy ${verb}`}>
       <div className="perm-title"><Icon name="warn" size={13} /> agy {verb}</div>
-      <div className="perm-detail lv-mono">{kind === "execute" ? detail : `${label}: ${detail}`}</div>
+      <div className="perm-detail lv-mono" title={full}>{kind === "execute" ? detail : `${label}: ${detail}`}</div>
       {ds.map((d, i) => <DiffPreview key={i} {...d} />)}
       <div className="perm-actions">
         {allow.map((o, i) => (

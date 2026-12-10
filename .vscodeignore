@@ -15,3 +15,5 @@ tsconfig.json
 .gitignore
 **/*.map
 assets/**
+.tour/**
+media/screenshots/**

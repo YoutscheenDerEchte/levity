@@ -14,7 +14,8 @@ import { ChangesCard } from "./ChangesCard";
 import { QuotaCard } from "./QuotaCard";
 import { checkModelQuota, isQuotaError, resetTime, type QuotaCheck } from "../../src/shared/quota";
 import { Markdown } from "./Markdown";
-import { PermissionCard, PlanBlock, ThoughtBlock, ToolBlock, Working, Bullet } from "./Blocks";
+import { PermissionCard, PlanBlock, ThoughtBlock, ToolBlock, Working, Bullet, type PermissionBadge } from "./Blocks";
+import { setWorkspaceRoot } from "../shared/paths";
 import { Composer } from "./Composer";
 import { AgentsIndicator, SubagentCard } from "./SubagentCard";
 import { subagentModelLabel, unavailableText } from "../shared/agentKit";
@@ -38,7 +39,7 @@ export function App() {
 
   useEffect(() => {
     const off = onHostMessage<HostToChat>((msg) => {
-      if (msg.type === "init") setLocale(msg.init.locale);
+      if (msg.type === "init") { setLocale(msg.init.locale); setWorkspaceRoot(msg.init.workspace); }
       if (msg.type === "insertText") setInsert((cur) => ({ text: msg.text, mentions: msg.mentions, n: (cur?.n ?? 0) + 1 }));
       if (msg.type === "requestExport") exportChat();
       dispatch({ type: "host", msg });
@@ -163,7 +164,16 @@ export function App() {
   const goal = currentGoal(state.items as { kind: string; text?: string }[], state.busy);
   const sendGoalPrompt = (text: string) => onSend({ text, attachments: [] });
 
-  const empty = state.items.length === 0;
+  // Erledigte Erlaubnisse als Abzeichen an der passenden Werkzeugzeile statt als eigene Zeile.
+  const toolIds = new Set(state.items.flatMap((i) => (i.kind === "tool" && i.call.toolCallId ? [i.call.toolCallId] : [])));
+  const permBadges = new Map<string, PermissionBadge>();
+  for (const i of state.items) {
+    if (i.kind !== "permission" || !i.resolved || !i.toolCall.toolCallId || !toolIds.has(i.toolCall.toolCallId)) continue;
+    const allowed = !!i.choice && !!i.options.find((o) => o.optionId === i.choice)?.kind.startsWith("allow");
+    permBadges.set(i.toolCall.toolCallId, allowed ? "allowed" : i.choice === "cancelled" ? "cancelled" : "denied");
+  }
+
+  const empty = state.items.every((i) => i.kind === "notice" && i.hint);
   const starting = !state.sessionId && !state.items.some((i) => i.kind === "notice");
 
   return (
@@ -226,10 +236,12 @@ export function App() {
               case "tool":
                 if (it.call.name === "invoke_subagent" || /invoke_subagent/.test(it.call.title ?? ""))
                   return <SubagentCard key={it.id} call={it.call} agents={state.agents} />;
-                return <ToolBlock key={it.id} call={it.call} startedAt={it.startedAt} endedAt={it.endedAt} />;
+                return <ToolBlock key={it.id} call={it.call} startedAt={it.startedAt} endedAt={it.endedAt}
+                  permission={it.call.toolCallId ? permBadges.get(it.call.toolCallId) : undefined} />;
               case "plan":
                 return <PlanBlock key={it.id} entries={it.entries} />;
               case "permission":
+                if (it.resolved && it.toolCall.toolCallId && permBadges.has(it.toolCall.toolCallId)) return null;
                 return <PermissionCard key={it.id} {...it} onChoose={choosePermission} />;
               case "notice":
                 return (

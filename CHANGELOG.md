@@ -1,7 +1,13 @@
 # Changelog
 
-## 0.2.1 – unreleased
+## 0.2.1 – 2026-12-10
 
+- Terminal output without agy's filler lines ("Command exited with code 0 … Command output:"); a small badge shows the exit code (✓ 0 / ✗ 1).
+- Permissions no longer add a second row: the tool row gets an "allowed" / "denied" badge.
+- Paths in tool rows, diffs and subagent cards are shown relative to the workspace; the full path is in the tooltip.
+- New sessions switch to a model with quota left when the default model is used up, and say so.
+- New sessions get a provisional title from the first message until agy names them.
+- "Report a problem" (sidebar footer and command palette) opens a GitHub issue with Levity, agy, VS Code and OS versions filled in – nothing is sent automatically.
 - File links in agy's answers (`file:///…`) are clickable again instead of showing as raw text.
 - The "changed files" card now appears under the answer that made the changes, even when a queued message follows right away.
 - Subagents show "waiting" as soon as they finish their turn (agy keeps them "alive", so they looked busy for up to 20 seconds).

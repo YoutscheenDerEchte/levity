@@ -83,5 +83,6 @@
   "Open a folder first – this server works inside the workspace folder.": "Öffnen Sie zuerst einen Ordner – dieser Server arbeitet im Arbeitsordner.",
   "Add": "Hinzufügen",
   "Requires {0}.": "Benötigt {0}.",
-  "Add the MCP server \"{0}\"?": "MCP-Server „{0}“ hinzufügen?"
+  "Add the MCP server \"{0}\"?": "MCP-Server „{0}“ hinzufügen?",
+  "{0} has no quota left – this session uses {1}.": "{0} hat kein Kontingent mehr – diese Sitzung nutzt {1}."
 }

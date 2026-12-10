@@ -9,7 +9,7 @@ export type Item =
   | { kind: "tool"; id: string; call: ToolCall; startedAt: number; endedAt?: number }
   | { kind: "plan"; id: string; entries: { content: string; status: string }[] }
   | { kind: "permission"; id: string; requestId: number; toolCall: ToolCall; options: PermissionOption[]; resolved: boolean; choice?: string }
-  | { kind: "notice"; id: string; tone: "error" | "info"; text: string }
+  | { kind: "notice"; id: string; tone: "error" | "info"; text: string; hint?: boolean }
   | { kind: "usage"; id: string; usage: PromptUsage; ms?: number }
   | { kind: "quota"; id: string; groups?: UsageGroup[]; error?: string; loading?: boolean };
 
@@ -124,6 +124,8 @@ function hostReducer(state: ChatState, msg: HostToChat, now: number): ChatState 
       }
       return { ...state, busy: false, turnStartedAt: undefined, items, lastUsage: msg.usage ?? state.lastUsage };
     }
+    case "hint":
+      return { ...state, items: [...state.items, { kind: "notice", id: nid(), tone: "info", text: msg.message, hint: true }] };
     case "error":
       return { ...state, items: [...closeThought(state.items, now), { kind: "notice", id: nid(), tone: "error", text: msg.message }] };
     case "permission":

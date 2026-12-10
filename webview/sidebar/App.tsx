@@ -62,6 +62,7 @@ export function App() {
         <button className="lv-btn sb-support" onClick={() => send({ type: "sponsor" })}>
           <Icon name="heart" /> {t("Support Levity")}
         </button>
+        <button className="lv-btn sb-icon" title={t("Report a problem")} onClick={() => send({ type: "reportIssue" })}><Icon name="bug" /></button>
         <button className="lv-btn sb-icon" title={t("What's new")} onClick={() => send({ type: "whatsNew" })}><Icon name="info" /></button>
         <button className="lv-btn sb-icon" title={t("Settings")} onClick={() => send({ type: "openSettings" })}><Icon name="gear" /></button>
       </footer>
@@ -314,7 +315,7 @@ function SessionRow({ s }: { s: SessionListItem }) {
   const rename = () => send({ type: "renameSession", sessionId: s.sessionId, title: s.title });
   const remove = () => send({ type: "deleteSession", sessionId: s.sessionId, title: s.title });
   return (
-    <li className={`sb-row ${s.open ? "open" : ""}`}>
+    <li className={`sb-row ${s.open ? "open" : ""}`} data-session={s.sessionId}>
       <button className="sb-item" onClick={() => send({ type: "openSession", sessionId: s.sessionId, title: s.title })} title={s.cwd}
         onKeyDown={(e) => {
           if (e.key === "F2") { e.preventDefault(); rename(); }

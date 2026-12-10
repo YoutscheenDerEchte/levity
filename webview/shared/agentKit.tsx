@@ -1,5 +1,6 @@
 // Gemeinsame Bausteine für Unteragenten-Karten im Chat und die Agenten-Karte.
 import { useEffect, useRef, useState } from "react";
+import { relText } from "./paths";
 import type { AgentNode, AgentStep, SubagentModel } from "../../src/shared/protocol";
 import { SUBAGENT_MODELS, canRestart } from "../../src/shared/restart";
 import { Markdown } from "../chat/Markdown";
@@ -77,7 +78,7 @@ export function StepRow({ step }: { step: AgentStep }) {
       <div className="ag-step">
         <Icon name={toolIcon(step.tool ?? "")} size={12} />
         <span className="ag-step-tool">{step.tool}</span>
-        {sum && <span className="ag-step-arg lv-mono" title={sum}>{sum.split("\n")[0]}</span>}
+        {sum && <span className="ag-step-arg lv-mono" title={sum}>{relText(sum.split("\n")[0])}</span>}
       </div>
     );
   }
@@ -94,7 +95,7 @@ export function StepRow({ step }: { step: AgentStep }) {
 export function currentActivity(node: AgentNode): string {
   const s = node.steps[node.steps.length - 1];
   if (!s) return node.prompt?.split("\n")[0] ?? "";
-  if (s.kind === "tool") return `${s.tool}${argSummary(s.args) ? ` · ${argSummary(s.args).split("\n")[0]}` : ""}`;
+  if (s.kind === "tool") return `${s.tool}${argSummary(s.args) ? ` · ${relText(argSummary(s.args).split("\n")[0])}` : ""}`;
   return (s.text ?? "").split("\n").find((l) => l.trim()) ?? "";
 }
 

@@ -54,6 +54,13 @@ body { background: var(--lv-bg); overflow: hidden; }
 .tool-head .lv-icon { color: var(--lv-muted); }
 .tool-label { font-weight: 600; flex: none; }
 .tool-detail { color: var(--lv-fg); opacity: .85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.tool-badge {
+  flex: none; display: inline-flex; align-items: center; gap: 3px; font-size: 10.5px; line-height: 1;
+  padding: 2px 6px; border-radius: 999px; font-family: var(--lv-mono);
+}
+.tool-badge.ok { color: var(--lv-ok); background: color-mix(in srgb, var(--lv-ok) 12%, transparent); }
+.tool-badge.err { color: var(--lv-err); background: color-mix(in srgb, var(--lv-err) 12%, transparent); }
+.tool-badge .lv-icon { color: inherit !important; }
 .tool-time { margin-left: auto; font-size: 11px; color: var(--lv-muted); flex: none; padding-left: 8px; }
 
 .io {

@@ -25,6 +25,10 @@ const TITLES_KEY = "levity.customTitles";
 const PROMPTS_KEY = "levity.savedPrompts";
 const NOTIFY_AFTER_MS = 15_000;
 import { pathKey } from "../util/paths";
+import { checkModelQuota } from "../shared/quota";
+import { provisionalTitle } from "../shared/title";
+import { issueUrl } from "../util/issue";
+import * as os from "node:os";
 
 const MIN_AGY = "1.5.0";
 const USAGE_INTERVAL_MS = 5 * 60 * 1000;
@@ -340,6 +344,16 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
       .then((a) => { if (a === show) void this.showWhatsNew(); });
   }
 
+  async reportIssue(): Promise<void> {
+    const url = issueUrl({
+      levity: String(this.context.extension.packageJSON.version ?? "?"),
+      agy: this.agy?.version,
+      vscode: vscode.version,
+      os: `${process.platform} ${os.release()}`,
+    });
+    await vscode.env.openExternal(vscode.Uri.parse(url));
+  }
+
   async showWhatsNew(): Promise<void> {
     const uri = vscode.Uri.joinPath(this.context.extensionUri, "CHANGELOG.md");
     await vscode.commands.executeCommand("markdown.showPreview", uri);
@@ -417,7 +431,7 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
       if (panel) panel.setTitle(custom ?? update.title);
       const rs = this.remoteSessions.find((s) => s.sessionId === params.sessionId);
       if (rs) rs.title = update.title;
-      else this.remoteSessions.unshift({ sessionId: params.sessionId, title: update.title, cwd: this.workspaceCwd, updatedAt: new Date().toISOString() });
+      else if (!this.deletedSessions.has(params.sessionId)) this.remoteSessions.unshift({ sessionId: params.sessionId, title: update.title, cwd: this.workspaceCwd, updatedAt: new Date().toISOString() });
       this.changed.fire();
       if (custom) return; // eigener Titel hat Vorrang, auch im Chat-Kopf
     }
@@ -571,6 +585,9 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
     this.changed.fire();
   }
 
+  /** In dieser Sitzung gelöschte IDs – agy meldet sie per session/list weiter, bis der Prozess neu startet. */
+  private readonly deletedSessions = new Set<string>();
+
   async deleteSession(sessionId: string, title: string): Promise<void> {
     const del = vscode.l10n.t("Delete");
     const answer = await vscode.window.showWarningMessage(
@@ -589,7 +606,12 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
     try {
       await new Promise<void>((resolve, reject) => execFile(agy.path, ["conversations", "clean", "--yes", sessionId], { // Optionen vor der ID (Go-Flag-Parser)
         timeout: 30_000, windowsHide: true, env: { ...process.env, AGY_CLI_DISABLE_AUTO_UPDATE: "true" },
-      }, (err, _out, stderr) => (err ? reject(new Error(String(stderr || err.message).trim())) : resolve())));
+      }, (err, _out, stderr) => {
+        const msg = String(stderr || err?.message || "").trim();
+        // „not found“: agy hat die Sitzung schon gelöscht (z. B. beim ersten Versuch) – Ziel erreicht
+        if (err && !/not found/i.test(msg)) reject(new Error(msg)); else resolve();
+      }));
+      this.deletedSessions.add(sessionId);
       this.remoteSessions = this.remoteSessions.filter((s) => s.sessionId !== sessionId);
       const titles = { ...this.context.globalState.get<Record<string, string>>(TITLES_KEY, {}) };
       delete titles[sessionId];
@@ -614,19 +636,38 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
 
   async newSession(): Promise<void> {
     const panel = this.addPanel(vscode.l10n.t("New session"), false);
+    panel.autoTitle = true;
     try {
       const conn = await this.connection();
       const res = await conn.request<any>("session/new", { cwd: this.workspaceCwd ?? process.cwd(), mcpServers: [] }, 60_000);
       this.tier = res?._meta?.antigravity?.tier?.name ?? this.tier;
       let configOptions: ConfigOption[] = res?.configOptions ?? [];
       configOptions = await this.applyDefaults(res.sessionId, configOptions);
+      const auto = await this.avoidEmptyModel(res.sessionId, configOptions);
+      if (auto) configOptions = auto.configOptions;
       this.bySession.set(res.sessionId, panel);
       panel.attachSession(res.sessionId, configOptions);
+      if (auto) panel.post({ type: "hint", message: vscode.l10n.t("{0} has no quota left – this session uses {1}.", auto.from, auto.to) });
       this.startWatcher(panel);
       this.changed.fire();
     } catch (e) {
       this.noteAuthError(e);
       panel.post({ type: "error", message: errorText(e) });
+    }
+  }
+
+  /** Neues Gespräch: Ist das Kontingent des Modells leer, auf ein Modell mit freiem Kontingent wechseln. */
+  private async avoidEmptyModel(sessionId: string, opts: ConfigOption[]): Promise<{ configOptions: ConfigOption[]; from: string; to: string } | undefined> {
+    const model = opts.find((o) => o.id === "model");
+    const check = checkModelQuota(model, this.usage);
+    if (!model || !check?.alternative) return undefined;
+    try {
+      const r = await this.conn!.request<any>("session/set_config_option", { sessionId, configId: model.id, value: check.alternative.value }, 30_000);
+      const from = model.options.find((o) => o.value === model.currentValue)?.name ?? String(model.currentValue);
+      return { configOptions: r?.configOptions ?? opts, from, to: check.alternative.name };
+    } catch (e) {
+      this.output.warn(`could not switch model: ${errorText(e)}`);
+      return undefined;
     }
   }
 
@@ -725,6 +766,10 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
 
   async prompt(panel: ChatPanel, text: string, mentions?: Mention[], extras?: PromptExtras): Promise<void> {
     if (!panel.sessionId) { panel.post({ type: "error", message: vscode.l10n.t("The session is not ready yet.") }); return; }
+    if (panel.autoTitle && !this.customTitle(panel.sessionId)) {
+      const pt = provisionalTitle(text);
+      if (pt) panel.setTitle(pt);
+    }
     panel.beginTurn();
     const started = Date.now();
     panel.busy = true;
@@ -804,7 +849,8 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
     try {
       const conn = await this.connection();
       const res = await conn.request<any>("session/list", {}, 30_000);
-      this.remoteSessions = (res?.sessions ?? []) as RemoteSession[];
+      // Der laufende agy-Prozess listet gelöschte Sitzungen weiter, bis er neu startet
+      this.remoteSessions = ((res?.sessions ?? []) as RemoteSession[]).filter((s) => !this.deletedSessions.has(s.sessionId));
       this.sessionsError = undefined;
     } catch (e) {
       this.sessionsError = errorText(e);

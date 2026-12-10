@@ -29,6 +29,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("levity.exportChat", () => withPanel(manager, (p) => p.requestExport())),
     vscode.commands.registerCommand("levity.showCommandLog", () => withPanel(manager, (p) => p.showCommandLog())),
     vscode.commands.registerCommand("levity.whatsNew", () => manager.showWhatsNew()),
+    vscode.commands.registerCommand("levity.reportIssue", () => manager.reportIssue()),
     vscode.commands.registerCommand("levity.openAgentMap", () => withPanel(manager, (p) => manager.openAgentMap(p))),
     vscode.commands.registerCommand("levity.manageMcp", () => manager.mcpPick()),
     vscode.commands.registerCommand("levity.openCatalog", () => manager.openCatalog()),

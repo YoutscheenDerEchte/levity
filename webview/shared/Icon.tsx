@@ -34,6 +34,7 @@ const paths: Record<string, React.ReactNode> = {
   copy: <><rect x="5" y="5" width="9" height="9" rx="1.5" /><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5" /></>,
   diff: <><path d="M5 2v8M1 6h8" /><path d="M7 14h8" /></>,
   agents: <><rect x="5.5" y="1.5" width="5" height="4" rx="1" /><rect x="1.5" y="10.5" width="5" height="4" rx="1" /><rect x="9.5" y="10.5" width="5" height="4" rx="1" /><path d="M8 5.5V8M4 10.5V8h8v2.5" /></>,
+  bug: <><rect x="5" y="5" width="6" height="8" rx="3" /><path d="M6 5V4a2 2 0 0 1 4 0v1M5 8H2.5M13.5 8H11M5 11l-2 1.5M11 11l2 1.5M5 6L3 4.5M11 6l2-1.5" /></>,
   info: <><circle cx="8" cy="8" r="6" /><path d="M8 7.2v4M8 4.9v.01" /></>,
   bot: <><rect x="3" y="5" width="10" height="8" rx="2" /><path d="M8 2.5V5M6 9h.01M10 9h.01" /></>,
   fit: <path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" />,

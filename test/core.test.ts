@@ -62,7 +62,7 @@ test("reducer: Erlaubnis-Karte wird nach Antwort aufgelöst", () => {
 test("toolSummary: Befehle zeigen die Kommandozeile, Dateien den Dateinamen", () => {
   const s = replay(PROBE_UPDATES);
   const [t1, t2, t3] = s.items.slice(1, 4).map((i: any) => toolSummary(i.call));
-  assert.deepEqual(t1, { label: "Run", detail: "Get-ChildItem | Select-Object Name", icon: "terminal" });
+  assert.deepEqual(t1, { label: "Run", detail: "Get-ChildItem | Select-Object Name", icon: "terminal", full: "Get-ChildItem | Select-Object Name" });
   assert.equal(t2.label, "Write");
   assert.equal(t2.detail, "hello.txt");
   assert.equal(t3.label, "Read");

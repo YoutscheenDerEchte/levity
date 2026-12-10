@@ -4,3 +4,4 @@ out/
 *.vsix
 probe-output/
 .vscode-test/
+.tour/

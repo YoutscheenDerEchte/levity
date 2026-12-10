@@ -66,6 +66,8 @@ export class ChatPanel {
   sessionId: string | null = null;
   title: string;
   busy = false;
+  /** Titel ist noch der Platzhalter „Neue Sitzung“ – die erste Nachricht liefert einen vorläufigen. */
+  autoTitle = false;
   configOptions: ConfigOption[] = [];
   private ready = false;
   private queue: HostToChat[] = [];
@@ -106,6 +108,7 @@ export class ChatPanel {
   }
 
   setTitle(title: string): void {
+    this.autoTitle = false;
     this.title = title;
     this.panel.title = title;
   }
@@ -239,6 +242,7 @@ export class ChatPanel {
             configOptions: this.configOptions,
             locale: vscode.env.language,
             resumed: this.resumed,
+            workspace: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
           },
         } satisfies HostToChat);
         for (const q of this.queue.splice(0)) void this.panel.webview.postMessage(q);

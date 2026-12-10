@@ -72,6 +72,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       case "scheduleOpen": await vscode.window.showTextDocument(vscode.Uri.file(m.path), { preview: true }); break;
       case "scheduleRemove": await this.manager.scheduleRemove(m.id, m.name); break;
       case "whatsNew": await this.manager.showWhatsNew(); break;
+      case "reportIssue": await this.manager.reportIssue(); break;
     }
   }
 }

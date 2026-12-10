@@ -194,6 +194,7 @@ export interface ChatInit {
   configOptions: ConfigOption[];
   locale: string;
   resumed: boolean;
+  workspace?: string; // Arbeitsordner, für relative Pfade
 }
 
 export type HostToChat =
@@ -206,6 +207,7 @@ export type HostToChat =
   | { type: "turnEnd"; stopReason: string; usage?: PromptUsage }
   | { type: "replayDone" }
   | { type: "error"; message: string }
+  | { type: "hint"; message: string } // kurzer Hinweis, z. B. automatisch gewähltes Modell
   | { type: "insertText"; text: string; mentions?: Mention[] }
   | { type: "files"; requestId: number; files: Mention[] }
   | { type: "agents"; nodes: AgentNode[] }
@@ -228,7 +230,7 @@ export interface SavedPrompt { id: string; name: string; text: string }
 export interface ThemeMessage { type: "theme"; brand: string; brand2: string }
 
 export type HostToAgentMap =
-  | { type: "init"; title: string; locale: string }
+  | { type: "init"; title: string; locale: string; workspace?: string }
   | { type: "agents"; nodes: AgentNode[]; title: string }
   | { type: "agentSupport"; support: AgentSupport }
   | ThemeMessage;
@@ -408,6 +410,7 @@ export type SidebarToHost =
   | { type: "runUpdate" }
   | { type: "copy"; text: string }
   | { type: "sponsor" }
+  | { type: "reportIssue" }
   | { type: "mcpToggle"; name: string; enable: boolean }
   | { type: "mcpAdd" }
   | { type: "openCatalog"; tab?: CatalogTab }

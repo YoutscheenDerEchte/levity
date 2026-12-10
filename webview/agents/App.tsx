@@ -1,5 +1,6 @@
 // Agenten-Karte: Baum aus Haupt- und Unteragenten mit Live-Status, Nachrichten und Protokoll.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { setWorkspaceRoot } from "../shared/paths";
 import type { AgentSupport } from "../../src/shared/protocol";
 import { unavailableText } from "../shared/agentKit";
 import type { AgentMapToHost, AgentMessage, AgentNode, HostToAgentMap, SubagentModel } from "../../src/shared/protocol";
@@ -30,7 +31,7 @@ export function App() {
 
   useEffect(() => {
     const off = onHostMessage<HostToAgentMap>((m) => {
-      if (m.type === "init") { setLocale(m.locale); setTitle(m.title); }
+      if (m.type === "init") { setLocale(m.locale); setTitle(m.title); setWorkspaceRoot(m.workspace); }
       if (m.type === "agents") { setNodes(m.nodes); setTitle(m.title); }
       if (m.type === "agentSupport") setSupport(m.support);
     });
