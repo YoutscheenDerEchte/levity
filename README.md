@@ -21,6 +21,14 @@ Levity makes it visible:
 - **Goal mode** (`/goal`): a goal bar with status, running time and pause / continue / end.
 - **Teamwork** (`/teamwork`) and **swarm** (`/swarm`) views: members, their status and model, and the swarm's message board.
   *Experimental – see below.*
+- **Swarm replay**: replay a finished session as a timeline – one lane per agent, every step and message, play/pause and
+  a scrubber. Export it as a single HTML file to share (paths in your workspace and home folder are shortened).
+- **Swarm watchdog**: warns when a subagent repeats the same tool call, stalls for 10 minutes or burns tokens unusually fast –
+  with one click to restart it on Flash Lite, stop the answer or open the agent map.
+- **Quota receipt** after each answer: how much of the 5-hour and weekly quota it used, and which agent used the tokens.
+  Optional budget per answer (`levity.answerBudget`).
+- **Agent Studio**: create custom subagents with a form instead of hand-written Markdown (model, tools, shell policy,
+  instructions), and save team presets you start with one click.
 
 Hover any agent – in the chat or on the map – to see its model, its brief and its definition, and to restart it with another model:
 
@@ -57,6 +65,14 @@ Hover any agent – in the chat or on the map – to see its model, its brief an
   in VS Code's diff view; optionally also with **Accept** / **Reject** when agy asks for permission.
 - **Changed files** after every answer, with diff and undo.
 - **Quota warning** before you send to a model with no quota left; new sessions switch to a model that still has quota.
+  **Run when quota is back**: Levity keeps the message and sends it automatically after the reset.
+- **Quota forecast** in the sidebar: "At this pace: empty Saturday 06:00".
+- **Context meter**: click it to compact the conversation (`/compact`); it turns orange from 80 %.
+- **Full-text session search**: the sidebar search also finds words in your prompts and agy's answers, with a snippet.
+- **Editor markers** for lines agy changed (gutter and scrollbar) and a **Fix with agy** quick fix on problems.
+- **Remote Control**: continue your agy sessions in the Antigravity app on your phone (`agy remote-control`), started and
+  stopped from the sidebar.
+- **Account help**: when Google rejects an account ("Eligibility check failed"), Levity explains why and links to the fix.
 - Export as Markdown, command log, prompt library, tokens per answer, notifications, accent colours,
   setup assistant for installing and signing in to agy.
 - English and German.
@@ -73,7 +89,8 @@ Hover any agent – in the chat or on the map – to see its model, its brief an
 Levity starts `agy acp` and talks to it over the open [Agent Client Protocol](https://agentclientprotocol.com).
 Chat, tools, permissions, models and sessions all use this official interface.
 
-**The agent views use undocumented data.** Subagent cards, the agent map, teamwork and swarm views read agy's internal
+**The agent views use undocumented data.** Subagent cards, the agent map, teamwork and swarm views, the swarm replay,
+the watchdog, quota receipts and the full-text search read agy's internal
 folder `~/.gemini/antigravity-cli/brain/…/.system_generated/`. It is not a public API and may change with any agy update.
 Levity was tested with **agy 1.5.27** and checks the folder's structure before using it:
 
@@ -90,6 +107,8 @@ Levity only **reads** this folder; it never writes to it.
 - The only network access by Levity itself: when you open **Plugins & MCP servers**, it downloads agy's public
   plugin catalogs from `www.gstatic.com` (the same files `agy plugin install` uses). Nothing is sent along.
 - Your prompts go only to agy, which talks to Google's services under your account.
+- **Remote Control** is off until you start it; agy then connects this computer to your Google account's Antigravity app.
+- A **replay export** is a local HTML file you save yourself. It contains the session's prompts and answers – check it before you share it.
 - Settings and saved prompts stay in VS Code's local storage.
 
 ## Development
@@ -109,9 +128,15 @@ npm run check:brain      # after an agy update: does agy's brain folder still lo
 |---|---|---|
 | `levity.agyPath` | – | Path to `agy`, if it is not found automatically |
 | `levity.defaultModel` / `levity.defaultMode` | – / `default` | Model and mode for new sessions |
+| `levity.defaultThinking` | – | Thinking level for new sessions (low, medium, high), also for team presets and "Fix with agy" |
 | `levity.openDiffOnEdit` | `false` | Also open whole-file diffs in editor tabs: Accept / Reject when agy asks to change a file, Undo after files agy changed without asking |
 | `levity.notifications` | `true` | Notify when a longer answer finishes or agy needs permission while VS Code is in the background |
 | `levity.accent` | `feather` | Accent colour: feather, ocean, forest, sunset, mono |
+| `levity.quotaReceipts` | `true` | Show a quota receipt after each answer |
+| `levity.answerBudget` | `0` | Warn when one answer uses more than this % of a weekly quota (0 = off) |
+| `levity.watchdog` | `true` | Warn about subagents that loop, stall or burn tokens fast |
+| `levity.highlightAgentChanges` | `true` | Mark lines agy changed in the editor gutter and scrollbar |
+| `levity.fixWithAgy` | `true` | Offer "Fix with agy" as a quick fix on problems |
 
 ## Support
 

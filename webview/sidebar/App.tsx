@@ -4,6 +4,11 @@ import { onHostMessage, post, getState, setState } from "../shared/vscode";
 import { formatReset, relativeTime, setLocale, t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
 import logo from "../shared/logo.png?inline";
+import { forecastExhaustion } from "../../src/shared/forecast";
+import { AGE_HELP_URL } from "../../src/shared/eligibility";
+
+/** Treffer der Volltextsuche (in Nachrichten), nach Sitzung. */
+interface Hits { query: string; map: Map<string, string> }
 
 const send = (m: SidebarToHost) => post(m);
 
@@ -12,16 +17,27 @@ interface UiState { usageOpen: boolean; sessionsOpen: boolean; toolsOpen?: boole
 export function App() {
   const [state, setStateS] = useState<SidebarState | null>(null);
   const [ui, setUi] = useState<UiState>(() => getState<UiState>() ?? { usageOpen: true, sessionsOpen: true, scope: "workspace", query: "" });
+  const [hits, setHits] = useState<Hits | null>(null);
 
   useEffect(() => {
     const off = onHostMessage<HostToSidebar>((m) => {
       if (m.type === "state") { setLocale(m.state.locale); setStateS(m.state); }
+      if (m.type === "searchResults") setHits({ query: m.query, map: new Map(m.hits.map((h) => [h.sessionId, h.snippet])) });
     });
     send({ type: "ready" });
     return off;
   }, []);
 
   useEffect(() => { setState(ui); }, [ui]);
+
+  // Volltextsuche in den Gesprächen (ab 3 Zeichen, entprellt)
+  useEffect(() => {
+    const q = ui.query.trim();
+    if (q.length < 3) { setHits(null); return; }
+    const h = setTimeout(() => send({ type: "searchSessions", query: q }), 300);
+    return () => clearTimeout(h);
+  }, [ui.query]);
+  const liveHits = hits && hits.query === ui.query.trim() ? hits.map : undefined;
 
   if (!state) return <div className="sb-loading"><span className="lv-dot run" /></div>;
 
@@ -47,8 +63,8 @@ export function App() {
         <Account state={state} />
       </Section>
 
-      <Section title={t("Session manager")} count={visibleSessions(state, ui).length || undefined} open={ui.sessionsOpen} onToggle={() => setUi({ ...ui, sessionsOpen: !ui.sessionsOpen })}>
-        <SessionList state={state} ui={ui} setUi={setUi} />
+      <Section title={t("Session manager")} count={visibleSessions(state, ui, liveHits).length || undefined} open={ui.sessionsOpen} onToggle={() => setUi({ ...ui, sessionsOpen: !ui.sessionsOpen })}>
+        <SessionList state={state} ui={ui} setUi={setUi} hits={liveHits} />
       </Section>
 
       {state.agy.found && (
@@ -84,6 +100,9 @@ function Tools({ tools }: { tools?: ToolsState }) {
     <div className="sb-toolbox">
       <button className="lv-btn secondary sb-catalog-btn" onClick={() => send({ type: "openCatalog" })}>
         <Icon name="star" size={12} /> {t("Discover plugins & MCP servers")}
+      </button>
+      <button className="lv-btn secondary sb-catalog-btn" onClick={() => send({ type: "openStudio" })}>
+        <Icon name="users" size={12} /> {t("Agent Studio: custom agents & teams")}
       </button>
       <div className="sb-tools-head">
         <span><Icon name="plug" size={12} /> {t("MCP servers")}</span>
@@ -125,10 +144,10 @@ function Tools({ tools }: { tools?: ToolsState }) {
       {tools.schedules.length === 0 && <div className="lv-muted sb-tools-empty">{t("No schedules yet. agy creates them with /schedule.")}</div>}
       {tools.schedules.map((s) => (
         <div key={s.id} className="sb-tool" title={[s.description, s.prompt].filter(Boolean).join("\n\n")}>
-          <div className="sb-tool-main" onClick={() => send({ type: "scheduleOpen", path: s.path })} role="button">
+          <button className="sb-tool-main sb-tool-open" onClick={() => send({ type: "scheduleOpen", path: s.path })}>
             <span className="sb-tool-name">{s.name}</span>
             <span className="sb-tool-sub"><code>{s.cron}</code>{s.timeZone ? ` · ${s.timeZone}` : ""}{s.reuse ? ` · ${t("continues conversation")}` : ""}</span>
-          </div>
+          </button>
           <button className="lv-btn sb-icon sb-tool-x" title={t("Delete")} onClick={() => send({ type: "scheduleRemove", id: s.id, name: s.name })}><Icon name="trash" size={12} /></button>
         </div>
       ))}
@@ -153,7 +172,8 @@ function Section(props: { title: string; open: boolean; onToggle: () => void; co
 }
 
 function Account({ state }: { state: SidebarState }) {
-  if (state.setup.step !== "ready") return <Setup state={state} />;
+  const elig = state.eligibility && <Eligibility e={state.eligibility} canSwitch={state.account.canLogout} />;
+  if (state.setup.step !== "ready") return <>{elig}<Setup state={state} /></>;
   const acc = state.account;
   return (
     <div className="sb-account">
@@ -168,13 +188,57 @@ function Account({ state }: { state: SidebarState }) {
           <button className="lv-btn sb-icon" title={t("Sign out")} onClick={() => send({ type: "logout" })}><Icon name="logout" size={13} /></button>
         </>}
       </div>
+      {elig}
       {state.usage?.map((g) => <UsageGroupView key={g.name} group={g} />)}
-      {state.usageError && (
+      {state.remote && <Remote r={state.remote} />}
+      {state.usageError && !state.eligibility && (
         <div className="sb-card warn sb-small">
           <div>{state.usageError}</div>
           <button className="lv-btn primary" onClick={() => send({ type: "login" })}>{t("Sign in")}</button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** agy lehnt das Konto ab: verständlich erklären und den passenden Ausweg anbieten. */
+function Eligibility({ e, canSwitch }: { e: NonNullable<SidebarState["eligibility"]>; canSwitch: boolean }) {
+  const text = e.kind === "age"
+    ? t("Google could not confirm that this account belongs to someone 18 or older. Check the birthday in your Google account or verify your age, then try again.")
+    : e.kind === "verify"
+      ? t("Google wants you to verify this account before it can use Antigravity.")
+      : t("This Google account is not eligible for Antigravity.");
+  return (
+    <div className="sb-card warn sb-elig" role="alert">
+      <div className="sb-elig-title"><Icon name="warn" size={13} /> {t("Account not eligible")}</div>
+      <div className="sb-small">{text}</div>
+      <div className="sb-elig-actions">
+        {e.url && <button className="lv-btn primary" onClick={() => send({ type: "openUrl", url: e.url! })}>{t("Verify account")}</button>}
+        {!e.url && e.kind === "age" && <button className="lv-btn primary" onClick={() => send({ type: "openUrl", url: AGE_HELP_URL })}>{t("Open Google account")}</button>}
+        {canSwitch && <button className="lv-btn secondary" onClick={() => send({ type: "logout", switchAccount: true })}><Icon name="swap" size={11} /> {t("Use another account")}</button>}
+        <button className="lv-btn" onClick={() => send({ type: "refresh" })}>{t("Check again")}</button>
+      </div>
+      <details className="sb-elig-raw"><summary>{t("agy's message")}</summary><div className="lv-mono">{e.message}</div></details>
+    </div>
+  );
+}
+
+/** Remote Control: agy-Sitzungen am Handy oder im Web weiterführen. */
+function Remote({ r }: { r: NonNullable<SidebarState["remote"]> }) {
+  const on = r.status === "running";
+  const sub = r.busy ? t("Working…")
+    : on ? `${t("Connected")}${r.instance ? ` · ${r.instance}` : ""}`
+    : t("Continue sessions in the Antigravity app");
+  return (
+    <div className={`sb-remote ${on ? "on" : ""}`} title={r.error ?? r.text}>
+      <span className="sb-remote-icon"><Icon name="phone" size={13} /></span>
+      <div className="sb-who-text">
+        <span className="sb-remote-name">{t("Remote Control")}{on && <span className="lv-dot ok" />}</span>
+        <span className={`sb-who-sub ${r.error ? "sb-err" : ""}`}>{r.error ? r.error : sub}</span>
+      </div>
+      <button className={`lv-btn ${on ? "" : "secondary"}`} disabled={r.busy} onClick={() => send({ type: "remoteControl", action: on ? "stop" : "start" })}>
+        {on ? t("Stop") : t("Start")}
+      </button>
     </div>
   );
 }
@@ -351,6 +415,10 @@ function UsageGroupView({ group }: { group: UsageGroup }) {
             </div>
             <div className="sb-bar"><div className={`sb-bar-fill ${level}`} style={{ width: `${b.disabled ? 0 : Math.min(100, used)}%` }} /></div>
             {b.resetTime && !b.disabled && <div className="sb-usage-reset">{t("Resets")} {formatReset(b.resetTime)}</div>}
+            {(() => {
+              const at = forecastExhaustion(b);
+              return at ? <div className="sb-usage-forecast" title={t("Projected from your average pace in this window")}><Icon name="clock" size={10} /> {t("At this pace: empty")} {formatReset(new Date(at).toISOString())}</div> : null;
+            })()}
           </div>
         );
       })}
@@ -359,17 +427,17 @@ function UsageGroupView({ group }: { group: UsageGroup }) {
 }
 
 /** Die Sitzungen, die die Liste gerade zeigt (Bereich + Suche) – auch für die Zahl im Abschnittskopf. */
-function visibleSessions(state: SidebarState, ui: UiState): SessionListItem[] {
+function visibleSessions(state: SidebarState, ui: UiState, hits?: Map<string, string>): SessionListItem[] {
   const key = (p?: string) => (p ?? "").replace(/^\/([A-Za-z]:)/, "$1").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
   let list = state.sessions;
   if (ui.scope === "workspace" && state.workspaceCwd) list = list.filter((s) => s.open || key(s.cwd) === key(state.workspaceCwd));
-  if (ui.query) list = list.filter((s) => s.title.toLowerCase().includes(ui.query.toLowerCase()));
+  if (ui.query) list = list.filter((s) => s.title.toLowerCase().includes(ui.query.toLowerCase()) || hits?.has(s.sessionId));
   return list;
 }
 
-function SessionList({ state, ui, setUi }: { state: SidebarState; ui: UiState; setUi: (u: UiState) => void }) {
+function SessionList({ state, ui, setUi, hits }: { state: SidebarState; ui: UiState; setUi: (u: UiState) => void; hits?: Map<string, string> }) {
   const [searching, setSearching] = useState(!!ui.query);
-  const sessions = useMemo(() => visibleSessions(state, ui), [state, ui]);
+  const sessions = useMemo(() => visibleSessions(state, ui, hits), [state, ui, hits]);
   const activeCount = state.sessions.filter((s) => s.open).length;
 
   return (
@@ -389,7 +457,7 @@ function SessionList({ state, ui, setUi }: { state: SidebarState; ui: UiState; s
         </button>
       </div>
       {searching && (
-        <input className="sb-search" autoFocus placeholder={t("Search sessions")} value={ui.query}
+        <input className="sb-search" autoFocus placeholder={t("Search titles and messages")} value={ui.query}
           onChange={(e) => setUi({ ...ui, query: e.target.value })} />
       )}
       {state.sessionsError && <div className="sb-card warn sb-small">{state.sessionsError}</div>}
@@ -400,13 +468,20 @@ function SessionList({ state, ui, setUi }: { state: SidebarState; ui: UiState; s
         </div>
       )}
       <ul className="sb-list">
-        {sessions.map((s) => <SessionRow key={s.sessionId} s={s} />)}
+        {sessions.map((s) => <SessionRow key={s.sessionId} s={s} snippet={hits?.get(s.sessionId)} query={ui.query.trim()} />)}
       </ul>
     </>
   );
 }
 
-function SessionRow({ s }: { s: SessionListItem }) {
+/** Fundstelle mit hervorgehobenem Suchbegriff. */
+function Snippet({ text, query }: { text: string; query: string }) {
+  const i = query ? text.toLowerCase().indexOf(query.toLowerCase()) : -1;
+  if (i < 0) return <span className="sb-snippet">{text}</span>;
+  return <span className="sb-snippet">{text.slice(0, i)}<mark>{text.slice(i, i + query.length)}</mark>{text.slice(i + query.length)}</span>;
+}
+
+function SessionRow({ s, snippet, query }: { s: SessionListItem; snippet?: string; query: string }) {
   const rename = () => send({ type: "renameSession", sessionId: s.sessionId, title: s.title });
   const remove = () => send({ type: "deleteSession", sessionId: s.sessionId, title: s.title });
   return (
@@ -420,8 +495,10 @@ function SessionRow({ s }: { s: SessionListItem }) {
         <span className="sb-item-title">{s.title}</span>
         {!!s.agents && <span className="sb-agents" title={`${s.agents} ${t(s.agents === 1 ? "agent running" : "agents running")}`}><Icon name="agents" size={11} />{s.agents}</span>}
         <span className="sb-item-time">{relativeTime(s.updatedAt)}</span>
+        {snippet && <Snippet text={snippet} query={query} />}
       </button>
       <span className="sb-row-actions">
+        <button className="lv-btn sb-icon" title={t("Swarm replay")} onClick={() => send({ type: "replaySession", sessionId: s.sessionId, title: s.title })}><Icon name="history" size={13} /></button>
         <button className="lv-btn sb-icon" title={`${t("Rename")} (F2)`} onClick={rename}><Icon name="edit" size={13} /></button>
         <button className="lv-btn sb-icon" title={`${t("Delete")} (Del)`} onClick={remove} disabled={s.busy}><Icon name="trash" size={13} /></button>
       </span>

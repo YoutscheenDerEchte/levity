@@ -10,6 +10,8 @@ export const DIFF_SCHEME = "levity-diff";
 export const PROPOSED_SCHEME = "levity-proposed";
 /** Rechte Seite einer schon geschriebenen Änderung (Knopf „Rückgängig“ in der Titelleiste). */
 export const APPLIED_SCHEME = "levity-applied";
+/** Höchstens so viele virtuelle Dokumente behalten (die ältesten fallen weg). */
+const MAX_DOCS = 200;
 
 interface Proposal { key: string; decide: (accept: boolean) => void }
 
@@ -26,6 +28,8 @@ export class DiffContentProvider implements vscode.TextDocumentContentProvider {
   private put(text: string, fileName: string, scheme = DIFF_SCHEME): vscode.Uri {
     const key = String(++this.counter);
     this.contents.set(key, text);
+    // Map behält die Einfügereihenfolge: vorne stehen die ältesten Dokumente
+    while (this.contents.size > MAX_DOCS) this.contents.delete(this.contents.keys().next().value!);
     // Dateiname im Pfad, damit VS Code die Sprache (Syntaxfarben) erkennt
     return vscode.Uri.from({ scheme, path: "/" + fileName, query: key });
   }
@@ -90,6 +94,7 @@ export class DiffContentProvider implements vscode.TextDocumentContentProvider {
     const undo = target && this.applied.get(target.toString());
     if (!undo || !(await undo())) return;
     this.applied.delete(target.toString());
+    this.contents.delete(target.query);
     const tabs = vscode.window.tabGroups.all.flatMap((g) => g.tabs)
       .filter((t) => t.input instanceof vscode.TabInputTextDiff && t.input.modified.toString() === target.toString());
     if (tabs.length) void vscode.window.tabGroups.close(tabs, true);
@@ -111,7 +116,7 @@ export class DiffContentProvider implements vscode.TextDocumentContentProvider {
   closeProposal(key: string): void {
     const uris = new Set([...this.proposals].filter(([, p]) => p.key === key).map(([u]) => u));
     if (!uris.size) return;
-    for (const u of uris) this.proposals.delete(u);
+    for (const u of uris) { this.proposals.delete(u); this.contents.delete(vscode.Uri.parse(u).query); }
     const tabs = vscode.window.tabGroups.all.flatMap((g) => g.tabs)
       .filter((t) => t.input instanceof vscode.TabInputTextDiff && uris.has(t.input.modified.toString()));
     if (tabs.length) void vscode.window.tabGroups.close(tabs, true);

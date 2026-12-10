@@ -38,5 +38,16 @@
   "cfg.accent.mono": "Grau",
   "cmd.logout": "Bei agy abmelden",
   "cmd.switchAccount": "agy-Konto wechseln",
-  "cmd.undoAppliedChange": "Änderung rückgängig machen"
+  "cmd.undoAppliedChange": "Änderung rückgängig machen",
+  "cmd.openReplay": "Sitzung abspielen (Replay)",
+  "cmd.openStudio": "Agent Studio öffnen",
+  "cmd.fixWithAgy": "Mit agy beheben",
+  "cmd.clearAgentMarks": "agy-Änderungsmarkierungen entfernen",
+  "cmd.remoteControl": "Remote Control (am Handy weitermachen)",
+  "cfg.quotaReceipts": "Nach jeder Antwort zeigen, wie viel Kontingent sie verbraucht hat (vorher/nachher gemessen) und welche Agenten die Tokens erzeugt haben.",
+  "cfg.answerBudget": "Warnen – und Anhalten anbieten –, wenn eine einzelne Antwort mehr als diesen Prozentsatz eines Wochenkontingents verbraucht. `0` schaltet das Budget aus.",
+  "cfg.watchdog": "Unteragenten überwachen und warnen, wenn einer denselben Schritt wiederholt, 10 Minuten nicht weiterkommt oder sehr schnell Tokens verbraucht.",
+  "cfg.highlightAgentChanges": "Von agy geänderte Zeilen am Editorrand markieren (bis Sie die Datei ändern).",
+  "cfg.fixWithAgy": "**Mit agy beheben** im Glühbirnen-Menü von Fehlern und Warnungen anbieten.",
+  "cfg.defaultThinking": "Denkstufe für neue Sitzungen – auch für Sitzungen, die Levity für Sie startet (Team-Vorlagen, „Mit agy beheben“, „In neuem Chat ausprobieren“). Leer: agy-Voreinstellung. Wird ignoriert, wenn das Modell diese Stufe nicht hat."
 }

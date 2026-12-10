@@ -1,0 +1,106 @@
+// Schwarm-Replay: baut aus dem brain-Ordner eine vollständige Zeitleiste einer Sitzung
+// (alle Agenten mit allen Schritten, Nachrichten zwischen Agenten), bereinigt um lokale Pfade.
+import os from "node:os";
+import type { AgentNode, AgentStep, ReplayAgent, ReplayData, ReplayStep } from "../shared/protocol";
+import { BrainReader } from "./brain";
+
+const MAX_STEPS = 20_000;
+const ARG_KEYS = ["AbsolutePath", "TargetFile", "FilePath", "File", "Path", "path", "DirectoryPath", "SearchPath", "CommandLine", "Command", "Query", "Url", "Pattern"];
+
+const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "…" : s);
+
+/** Markdown aus agys Texten für die einzeilige Anzeige entfernen: Links → Linktext, keine **, `, #. */
+export function plainText(s: string): string {
+  return s
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|__|`)/g, "")
+    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+    .replace(/^\s*[-*]\s+/gm, "• ");
+}
+
+/** Ersetzt Arbeitsbereich- und Home-Pfade, damit ein geteiltes Replay keine lokalen Pfade verrät. */
+export function scrubber(workspace: string | undefined, home = os.homedir()): (s: string) => string {
+  const variants = (p: string) => {
+    const f = p.replace(/\\/g, "/").replace(/\/+$/, "");
+    return [...new Set([f, f.replace(/\//g, "\\"), f.replace(/\//g, "\\\\"), "/" + f])];
+  };
+  const rules: [RegExp, string][] = [];
+  const add = (p: string | undefined, to: string) => {
+    if (!p) return;
+    for (const v of variants(p).sort((a, b) => b.length - a.length)) {
+      rules.push([new RegExp(v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?=[\\\\/]|\\b|$)", /^[A-Za-z]:/.test(v) || /^\/[A-Za-z]:/.test(v) ? "gi" : "g"), to]);
+    }
+  };
+  add(workspace, ".");
+  add(home, "~");
+  return (s: string) => rules.reduce((t, [re, to]) => t.replace(re, to), s);
+}
+
+export function stepLabel(s: AgentStep): string {
+  if (s.kind === "tool") {
+    const a = s.args ?? {};
+    const key = ARG_KEYS.find((k) => typeof a[k] === "string" && a[k]);
+    return clip(`${s.tool ?? "tool"}${key ? ` ${a[key] as string}` : ""}`, 160);
+  }
+  return clip(plainText(s.text ?? ""), s.kind === "result" ? 240 : 400);
+}
+
+function toStep(s: AgentStep, scrub: (t: string) => string): ReplayStep {
+  return { at: s.at ?? "", kind: s.kind, tool: s.tool, label: scrub(stepLabel(s)) };
+}
+
+function toAgent(n: AgentNode, scrub: (t: string) => string): ReplayAgent {
+  return {
+    id: n.id, parentId: n.parentId, role: scrub(n.role), typeName: n.typeName, model: n.model,
+    tokens: n.tokens.input + n.tokens.output,
+    start: n.startedAt, end: n.lastActivityAt,
+    steps: n.steps.filter((s) => s.at).map((s) => toStep(s, scrub)),
+  };
+}
+
+export function buildReplay(root: string, sessionId: string, opts: { title: string; workspace?: string; home?: string; locale: string; version: string }): ReplayData {
+  const reader = new BrainReader(root, MAX_STEPS);
+  const nodes = reader.readTree(sessionId, { rootTitle: opts.title, now: 0 });
+  const scrub = scrubber(opts.workspace, opts.home);
+  const agents = nodes.map((n) => toAgent(n, scrub));
+  const seen = new Set<string>();
+  const messages: ReplayData["messages"] = [];
+  for (const n of nodes) {
+    for (const m of n.messages) {
+      if (seen.has(m.id) || !m.at) continue;
+      seen.add(m.id);
+      messages.push({ from: m.from, to: m.to, at: m.at, title: m.title ? scrub(m.title) : undefined, text: scrub(clip(plainText(m.text), 600)) });
+    }
+  }
+  messages.sort((a, b) => a.at.localeCompare(b.at));
+  const times = [...agents.flatMap((a) => [a.start, a.end, ...a.steps.map((s) => s.at)]), ...messages.map((m) => m.at)]
+    .filter((t): t is string => !!t && Number.isFinite(Date.parse(t))).sort();
+  return {
+    title: scrub(opts.title), sessionId, start: times[0], end: times[times.length - 1],
+    agents, messages, locale: opts.locale, version: opts.version, createdAt: new Date().toISOString(),
+  };
+}
+
+/** Eigenständige HTML-Datei: Replay-Oberfläche + Daten, ohne Netzwerkzugriffe. */
+export function replayHtml(data: ReplayData, js: string, css: string, themeVars: string): string {
+  const json = JSON.stringify(data).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+  const safeJs = js.replace(/<\/script/gi, "<\\/script");
+  const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+  return `<!DOCTYPE html>
+<html lang="${esc(data.locale)}">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="generator" content="Levity ${esc(data.version)}">
+<title>${esc(data.title)} – Levity replay</title>
+<style>:root{${themeVars}}html,body{background:var(--vscode-editor-background);color:var(--vscode-foreground);margin:0}</style>
+<style>${css.replace(/<\/style/gi, "<\\/style")}</style>
+</head>
+<body>
+<div id="root"></div>
+<script>window.__LEVITY_REPLAY__=${json};window.acquireVsCodeApi=function(){return{postMessage:function(){},getState:function(){},setState:function(){}}};</script>
+<script>${safeJs}</script>
+</body>
+</html>
+`;
+}

@@ -109,6 +109,77 @@ export interface AgentNode {
   definition?: AgentDefinition;
 }
 
+/** Kontingent-Beleg einer Antwort (siehe src/shared/receipt.ts). */
+export interface TurnReceipt {
+  buckets: { group: string; window: string; used: number; remaining: number }[]; // used/remaining: 0..1
+  agents: { id: string; role: string; main: boolean; model?: string; tokens: number; share: number }[];
+  totalTokens: number;
+  ms: number;
+}
+
+/** Warnung des Schwarm-Wächters (siehe src/agents/watchdog.ts). */
+export interface WatchAlert {
+  agentId: string;
+  role: string;
+  model?: string;
+  kind: "loop" | "stalled" | "burn";
+  detail: string; // Werkzeug (loop), letzter Schritt (stalled), Tokens (burn)
+}
+
+/** Nachricht wartet auf freies Kontingent; Levity schickt sie dann automatisch ab. */
+export interface QuotaWait {
+  text: string;
+  group?: string; // Kontingent-Gruppe des Modells, falls bekannt
+  resetAt?: string; // nächster Prüfzeitpunkt
+}
+
+// ---------- Schwarm-Replay (siehe src/agents/replay.ts) ----------
+
+export interface ReplayStep { at: string; kind: AgentStep["kind"]; tool?: string; label: string }
+export interface ReplayAgent {
+  id: string; parentId: string | null; role: string; typeName: string; model?: string;
+  tokens: number; start?: string; end?: string; steps: ReplayStep[];
+}
+export interface ReplayData {
+  title: string; sessionId: string; start?: string; end?: string;
+  agents: ReplayAgent[];
+  messages: { from: string; to: string; at: string; title?: string; text: string }[];
+  locale: string; version: string; createdAt: string;
+}
+export type HostToReplay = { type: "replay"; data: ReplayData; canExport: boolean } | ThemeMessage;
+export type ReplayToHost = { type: "ready" } | { type: "export" } | { type: "openLink"; href: string };
+
+// ---------- Agent Studio (siehe src/agents/studio.ts) ----------
+
+export interface StudioAgent {
+  name: string;
+  description: string;
+  model: "inherit" | "flash" | "pro";
+  tools: string[];
+  subagent: boolean;
+  mainAgent: boolean;
+  commandExecutionPolicy: "sandbox" | "auto" | "eager" | "off";
+  body: string;
+  scope: "workspace" | "global";
+  path?: string;
+}
+export interface TeamMember { agent: string; model: SubagentModel; brief: string }
+export interface TeamPreset { id: string; name: string; members: TeamMember[] }
+export type HostToStudio =
+  | { type: "init"; locale: string; hasWorkspace: boolean }
+  | { type: "state"; agents: StudioAgent[]; teams: TeamPreset[]; builtins: string[] }
+  | { type: "saved"; path: string }
+  | { type: "error"; message: string }
+  | ThemeMessage;
+export type StudioToHost =
+  | { type: "ready" }
+  | { type: "saveAgent"; agent: StudioAgent; previousPath?: string }
+  | { type: "deleteAgent"; path: string; name: string }
+  | { type: "openFile"; path: string }
+  | { type: "tryAgent"; name: string }
+  | { type: "saveTeams"; teams: TeamPreset[] }
+  | { type: "runTeam"; teamId: string; task: string };
+
 /** Ob die Agenten-Ansichten (aus dem undokumentierten brain-Ordner) mit dieser agy-Version funktionieren. */
 export interface AgentSupport {
   status: "ok" | "untested" | "unavailable";
@@ -221,6 +292,11 @@ export type HostToChat =
   | { type: "changesUndone"; setId: string; paths: string[] }
   | { type: "prompts"; list: SavedPrompt[] }
   | { type: "requestExport" } // Webview soll den Verlauf als Markdown liefern
+  | { type: "receipt"; receipt: TurnReceipt }
+  | { type: "watchAlert"; alert: WatchAlert }
+  | { type: "quotaWait"; wait: QuotaWait | null }
+  | { type: "budgetHit"; used: number; budget: number }
+  | { type: "sendPrompt"; text: string; mentions?: Mention[] } // wie vom Nutzer abgeschickt (z. B. „Mit agy beheben“)
   | ThemeMessage;
 
 /** Gespeicherte Vorlage aus der Prompt-Bibliothek. */
@@ -238,6 +314,7 @@ export type HostToAgentMap =
 export type AgentMapToHost =
   | { type: "ready" }
   | { type: "openLink"; href: string }
+  | { type: "copy"; text: string }
   | { type: "openDefinition"; path: string }
   | { type: "restartSubagent"; agentId: string; model: SubagentModel };
 
@@ -255,10 +332,15 @@ export type ChatToHost =
   | { type: "permissionResponse"; requestId: number; optionId: string | null }
   | { type: "setConfig"; configId: string; value: string }
   | { type: "openLink"; href: string }
+  | { type: "copy"; text: string }
   | { type: "showDiff"; path: string; oldText?: string | null; newText: string; applied?: boolean }
   | { type: "openAgentMap" }
   | { type: "openDefinition"; path: string }
   | { type: "restartSubagent"; agentId: string; model: SubagentModel }
+  | { type: "queueForQuota"; text: string; mentions?: Mention[] } // senden, sobald das Kontingent zurück ist
+  | { type: "cancelQuotaWait" }
+  | { type: "openReplay" }
+  | { type: "openUrl"; url: string }
   | { type: "showChange"; setId: string; path: string }
   | { type: "undoChanges"; setId: string; paths?: string[] } // ohne paths = alle
   | { type: "forkSession" }
@@ -269,7 +351,7 @@ export type ChatToHost =
   | { type: "runCommand"; command: LevityCommandId };
 
 /** Befehle, die das Slash-Menü im Host auslösen darf. */
-export type LevityCommandId = "levity.newSession" | "levity.manageMcp" | "levity.openCatalog" | "levity.whatsNew" | "levity.login" | "levity.refresh" | "levity.openSettings" | "levity.showUsage";
+export type LevityCommandId = "levity.newSession" | "levity.manageMcp" | "levity.openCatalog" | "levity.whatsNew" | "levity.login" | "levity.refresh" | "levity.openSettings" | "levity.showUsage" | "levity.switchAccount";
 
 // ---------- Sidebar-Webview ----------
 
@@ -410,6 +492,9 @@ export interface SidebarState {
   agy: AgyStatus;
   setup: SetupInfo;
   account: AccountInfo;
+  remote?: RemoteControlInfo;
+  /** agy lehnt das Konto ab („Eligibility check failed“). */
+  eligibility?: { kind: "age" | "verify" | "other"; url?: string; message: string };
   tier?: string;
   usage?: UsageGroup[];
   usageError?: string;
@@ -421,7 +506,13 @@ export interface SidebarState {
   tools?: ToolsState;
 }
 
-export type HostToSidebar = { type: "state"; state: SidebarState } | ThemeMessage;
+export type HostToSidebar =
+  | { type: "state"; state: SidebarState }
+  | { type: "searchResults"; query: string; hits: { sessionId: string; snippet: string }[] }
+  | ThemeMessage;
+
+/** Remote Control (agy remote-control): Sitzungen am Handy oder im Web weiterführen. */
+export interface RemoteControlInfo { status: "running" | "stopped" | "unregistered" | "unknown"; instance?: string; busy?: boolean; error?: string; text?: string }
 
 export type SidebarToHost =
   | { type: "ready" }
@@ -437,6 +528,10 @@ export type SidebarToHost =
   | { type: "openUrl"; url: string }
   | { type: "cancelSetupJob" }
   | { type: "installTerminal" }
+  | { type: "searchSessions"; query: string }
+  | { type: "remoteControl"; action: "start" | "stop" }
+  | { type: "openStudio" }
+  | { type: "replaySession"; sessionId: string; title: string }
   | { type: "openSettings" }
   | { type: "installHelp" }
   | { type: "runInstall" }

@@ -58,6 +58,14 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       case "openUrl": if (/^https:\/\//.test(m.url)) await vscode.env.openExternal(vscode.Uri.parse(m.url)); break;
       case "cancelSetupJob": this.manager.cancelSetupJob(); break;
       case "installTerminal": await this.manager.installInTerminal(); break;
+      case "searchSessions": {
+        const hits = this.manager.searchSessions(m.query);
+        void this.view?.webview.postMessage({ type: "searchResults", query: m.query, hits } satisfies HostToSidebar);
+        break;
+      }
+      case "remoteControl": await this.manager.remoteControl(m.action); break;
+      case "openStudio": this.manager.openStudio(); break;
+      case "replaySession": await this.manager.replaySession(m.sessionId, m.title); break;
       case "openSettings": await vscode.commands.executeCommand("workbench.action.openSettings", "levity"); break;
       case "installHelp": await vscode.env.openExternal(vscode.Uri.parse(INSTALL_HELP_URL)); break;
       case "runInstall": await this.manager.runInstall(); break;

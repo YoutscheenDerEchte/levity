@@ -51,10 +51,12 @@ export interface TranscriptState {
   lastOpen: boolean; // letzter Schritt nicht abgeschlossen (status != DONE)
   /** Letzter Schritt ist eine fertige Modell-Antwort ohne Werkzeugaufrufe: der Agent hat seinen Durchlauf beendet. */
   turnDone?: boolean;
+  /** Wie viele Schritte behalten werden (Replay: alle). */
+  maxSteps?: number;
 }
 
-export function emptyTranscript(): TranscriptState {
-  return { offset: 0, rest: "", steps: [], stepCount: 0, tokens: { input: 0, output: 0, cache: 0 }, lastOpen: false };
+export function emptyTranscript(maxSteps?: number): TranscriptState {
+  return { offset: 0, rest: "", steps: [], stepCount: 0, tokens: { input: 0, output: 0, cache: 0 }, lastOpen: false, maxSteps };
 }
 
 /** Wendet eine Transcript-Zeile auf den Zustand an. */
@@ -85,14 +87,15 @@ export function applyTranscriptLine(st: TranscriptState, line: any): void {
     const text = line.content.replace(/^(Created At|Completed At):.*\n?/gm, "").trim();
     push({ index: idx, kind: "result", at, text: clip(text, 600) });
   }
-  if (st.steps.length > MAX_STEPS) st.steps.splice(0, st.steps.length - MAX_STEPS);
+  const max = st.maxSteps ?? MAX_STEPS;
+  if (st.steps.length > max) st.steps.splice(0, st.steps.length - max);
 }
 
 /** Liest neue Bytes einer JSONL-Datei ab dem gemerkten Offset (wächst nur an). */
 export function readTranscriptIncremental(file: string, st: TranscriptState): TranscriptState {
   let size: number;
   try { size = fs.statSync(file).size; } catch { return st; }
-  if (size < st.offset) st = emptyTranscript(); // neu geschrieben → von vorn
+  if (size < st.offset) st = emptyTranscript(st.maxSteps); // neu geschrieben → von vorn
   if (size === st.offset) return st;
   const fd = fs.openSync(file, "r");
   try {
@@ -189,7 +192,7 @@ export function mapState(raw: string | undefined, lastAt: string | undefined, la
 export class BrainReader {
   private cache = new Map<string, TranscriptState>();
 
-  constructor(readonly root: string = defaultBrainRoot()) {}
+  constructor(readonly root: string = defaultBrainRoot(), private readonly maxSteps?: number) {}
 
   private sys(id: string, ...p: string[]): string {
     return path.join(this.root, id, ".system_generated", ...p);
@@ -200,7 +203,7 @@ export class BrainReader {
   }
 
   private transcript(id: string): TranscriptState {
-    const st = readTranscriptIncremental(this.sys(id, "logs", "transcript.jsonl"), this.cache.get(id) ?? emptyTranscript());
+    const st = readTranscriptIncremental(this.sys(id, "logs", "transcript.jsonl"), this.cache.get(id) ?? emptyTranscript(this.maxSteps));
     this.cache.set(id, st);
     return st;
   }

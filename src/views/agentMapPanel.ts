@@ -56,6 +56,9 @@ export class AgentMapPanel {
       case "openLink":
         this.openLink(m.href);
         break;
+      case "copy":
+        await vscode.env.clipboard.writeText(m.text);
+        break;
       case "openDefinition":
         await vscode.window.showTextDocument(vscode.Uri.file(m.path), { preview: true, viewColumn: vscode.ViewColumn.Active });
         break;

@@ -180,6 +180,32 @@
         "category": "Levity",
         "icon": "$(discard)",
         "enablement": "resourceScheme == levity-applied"
+      },
+      {
+        "command": "levity.openReplay",
+        "title": "%cmd.openReplay%",
+        "category": "Levity",
+        "icon": "$(history)"
+      },
+      {
+        "command": "levity.openStudio",
+        "title": "%cmd.openStudio%",
+        "category": "Levity"
+      },
+      {
+        "command": "levity.fixWithAgy",
+        "title": "%cmd.fixWithAgy%",
+        "category": "Levity"
+      },
+      {
+        "command": "levity.clearAgentMarks",
+        "title": "%cmd.clearAgentMarks%",
+        "category": "Levity"
+      },
+      {
+        "command": "levity.remoteControl",
+        "title": "%cmd.remoteControl%",
+        "category": "Levity"
       }
     ],
     "menus": {
@@ -237,6 +263,17 @@
           "command": "levity.openAgentMap",
           "when": "activeWebviewPanelId == 'levity.chat'",
           "group": "levity@2"
+        },
+        {
+          "command": "levity.openReplay",
+          "when": "activeWebviewPanelId == 'levity.chat'",
+          "group": "navigation@3"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "levity.fixWithAgy",
+          "when": "false"
         }
       ]
     },
@@ -278,6 +315,17 @@
           ],
           "markdownDescription": "%cfg.defaultMode%"
         },
+        "levity.defaultThinking": {
+          "type": "string",
+          "default": "",
+          "enum": [
+            "",
+            "low",
+            "medium",
+            "high"
+          ],
+          "markdownDescription": "%cfg.defaultThinking%"
+        },
         "levity.openDiffOnEdit": {
           "type": "boolean",
           "default": false,
@@ -306,6 +354,33 @@
             "%cfg.accent.mono%"
           ],
           "markdownDescription": "%cfg.accent%"
+        },
+        "levity.quotaReceipts": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%cfg.quotaReceipts%"
+        },
+        "levity.answerBudget": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 100,
+          "markdownDescription": "%cfg.answerBudget%"
+        },
+        "levity.watchdog": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%cfg.watchdog%"
+        },
+        "levity.highlightAgentChanges": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%cfg.highlightAgentChanges%"
+        },
+        "levity.fixWithAgy": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%cfg.fixWithAgy%"
         }
       }
     },
@@ -356,7 +431,7 @@
     ]
   },
   "scripts": {
-    "build": "node build.mjs && vite build",
+    "build": "node build.mjs && vite build && node build.mjs --replay",
     "build:host": "node build.mjs",
     "build:webview": "vite build",
     "watch:host": "node build.mjs --watch",

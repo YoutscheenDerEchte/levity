@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import { SessionManager } from "./sessions/manager";
 import { SidebarProvider } from "./views/sidebar";
 import { APPLIED_SCHEME, DIFF_SCHEME, PROPOSED_SCHEME } from "./editor/diff";
+import { FixWithAgyProvider } from "./editor/agentMarks";
 import { createStatusBar } from "./views/statusBar";
 import type { ChatPanel } from "./views/chatPanel";
 
@@ -25,6 +26,17 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("levity.refresh", () => manager.refreshAll()),
     vscode.commands.registerCommand("levity.login", () => manager.login()),
     vscode.commands.registerCommand("levity.logout", () => manager.logout(false)),
+    vscode.commands.registerCommand("levity.openReplay", () => withPanel(manager, (p) => manager.openReplay(p))),
+    vscode.commands.registerCommand("levity.openStudio", () => manager.openStudio()),
+    vscode.commands.registerCommand("levity.fixWithAgy", (uri: vscode.Uri, line: number, message: string, source?: string) => manager.fixWithAgy(uri, line, message, source)),
+    vscode.commands.registerCommand("levity.clearAgentMarks", () => manager.marks.clear()),
+    vscode.commands.registerCommand("levity.remoteControl", async () => {
+      const start = vscode.l10n.t("Start Remote Control");
+      const stop = vscode.l10n.t("Stop Remote Control");
+      const pick = await vscode.window.showQuickPick([start, stop], { title: "Levity – Remote Control" });
+      if (pick) await manager.remoteControl(pick === start ? "start" : "stop");
+    }),
+    vscode.languages.registerCodeActionsProvider({ scheme: "file" }, new FixWithAgyProvider(), FixWithAgyProvider.metadata),
     vscode.commands.registerCommand("levity.switchAccount", () => manager.logout(true)),
     vscode.commands.registerCommand("levity.installAgy", () => manager.runInstall()),
     vscode.commands.registerCommand("levity.updateAgy", () => manager.runUpdate()),

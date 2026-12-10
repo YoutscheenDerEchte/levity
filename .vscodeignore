@@ -20,3 +20,4 @@ assets/**
 media/**
 !media/icon.png
 !media/activity.png
+!media/agent-line.svg

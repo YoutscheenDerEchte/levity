@@ -1,8 +1,24 @@
 // Baut den Extension-Host (Node/CommonJS) mit esbuild.
+// Mit --replay: die Replay-Oberfläche als EINE Datei (IIFE + CSS) – so lässt sie sich in einen HTML-Export einbetten.
 import * as esbuild from "esbuild";
 
 const watch = process.argv.includes("--watch");
-const options = {
+const replay = process.argv.includes("--replay");
+
+const options = replay ? {
+  entryPoints: { replay: "webview/replay/main.tsx" },
+  bundle: true,
+  outdir: "dist/webview",
+  format: "iife",
+  platform: "browser",
+  target: "es2022",
+  jsx: "automatic",
+  minify: true,
+  sourcemap: false,
+  define: { "process.env.NODE_ENV": '"production"' },
+  loader: { ".png": "dataurl" },
+  logLevel: "info",
+} : {
   entryPoints: ["src/extension.ts"],
   bundle: true,
   outfile: "dist/extension.js",

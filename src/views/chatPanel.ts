@@ -40,6 +40,9 @@ async function findFiles(query: string): Promise<Mention[]> {
     .slice(0, 12);
 }
 
+/** So viele Antworten mit Dateiänderungen bleiben rückgängig zu machen. */
+const MAX_CHANGE_SETS = 30;
+
 export interface ChatPanelHost {
   prompt(panel: ChatPanel, text: string, mentions?: Mention[], extras?: PromptExtras): Promise<void>;
   cancel(panel: ChatPanel): void;
@@ -57,6 +60,11 @@ export interface ChatPanelHost {
   accent(): { brand: string; brand2: string };
   notify(panel: ChatPanel, message: string): void;
   diff: DiffContentProvider;
+  /** Nach einer Antwort: von agy geänderte Dateien (für die Randmarkierung). */
+  agentChanged(changes: RecordedChange[], title: string): void;
+  queueForQuota(panel: ChatPanel, text: string, mentions?: Mention[]): void;
+  cancelQuotaWait(panel: ChatPanel): void;
+  openReplay(panel: ChatPanel): Promise<void>;
 }
 
 type PermissionResult = { outcome: { outcome: "selected"; optionId: string } | { outcome: "cancelled" } };
@@ -136,7 +144,10 @@ export class ChatPanel {
     const res = this.changes.finish((f) => vscode.workspace.asRelativePath(f, false));
     if (!res) return;
     this.changeSets.set(res.set.id, res.records);
+    // Nur die letzten Antworten behalten: ältere Karten lassen sich dann nicht mehr rückgängig machen
+    while (this.changeSets.size > MAX_CHANGE_SETS) this.changeSets.delete(this.changeSets.keys().next().value!);
     this.post({ type: "changes", set: res.set });
+    this.host.agentChanged([...res.records.values()], this.title);
     if (vscode.workspace.getConfiguration("levity").get<boolean>("openDiffOnEdit", false)) void this.openAppliedDiffs(res.set.id);
   }
 
@@ -159,7 +170,7 @@ export class ChatPanel {
 
   private async undoChanges(setId: string, paths?: string[]): Promise<boolean> {
     const set = this.changeSets.get(setId);
-    if (!set) return false;
+    if (!set) { void vscode.window.showInformationMessage(vscode.l10n.t("This change is too old to undo here.")); return false; }
     const keys = paths ? paths.map(pathKey) : [...set.keys()];
     const recs = keys.map((k) => set.get(k)).filter((r): r is RecordedChange => !!r && r.before !== undefined);
     if (!recs.length) return false;
@@ -303,7 +314,7 @@ export class ChatPanel {
         switch (m.command) {
           case "levity.openSettings": await vscode.commands.executeCommand("workbench.action.openSettings", "levity"); break;
           case "levity.showUsage": this.post({ type: "quotaCard", ...(await this.host.loadUsage()) }); break;
-          case "levity.newSession": case "levity.manageMcp": case "levity.openCatalog": case "levity.whatsNew": case "levity.login": case "levity.refresh":
+          case "levity.newSession": case "levity.manageMcp": case "levity.openCatalog": case "levity.whatsNew": case "levity.login": case "levity.refresh": case "levity.switchAccount":
             await vscode.commands.executeCommand(m.command);
             break;
         }
@@ -327,6 +338,15 @@ export class ChatPanel {
       case "cancel":
         this.host.cancel(this);
         break;
+      case "queueForQuota":
+        this.host.queueForQuota(this, m.text, m.mentions);
+        break;
+      case "cancelQuotaWait":
+        this.host.cancelQuotaWait(this);
+        break;
+      case "openReplay":
+        await this.host.openReplay(this);
+        break;
       case "permissionResponse":
         this.resolvePermission(m.requestId, m.optionId);
         break;
@@ -335,6 +355,12 @@ export class ChatPanel {
         break;
       case "openLink":
         await this.openLink(m.href);
+        break;
+      case "openUrl":
+        if (/^https:\/\//.test(m.url)) await vscode.env.openExternal(vscode.Uri.parse(m.url));
+        break;
+      case "copy":
+        await vscode.env.clipboard.writeText(m.text);
         break;
       case "showDiff":
         await this.host.diff.show(m.path, m.oldText, m.newText, m.applied);

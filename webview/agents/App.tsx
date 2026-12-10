@@ -196,7 +196,7 @@ export function App() {
         <div className="map-messages">
           <div className="map-sec-title"><Icon name="message" size={12} /> {t("Messages")}</div>
           <div className="map-msg-list">
-            {messages.slice().reverse().map((m) => <MessageRow key={m.id} m={m} name={name} toNode={m.toNode} />)}
+            {messages.toReversed().map((m) => <MessageRow key={m.id} m={m} name={name} toNode={m.toNode} />)}
           </div>
         </div>
       )}

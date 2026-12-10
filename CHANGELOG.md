@@ -8,6 +8,19 @@
 - The account row shows your plan (e.g. Google AI Pro) and how you signed in.
 - More compact sidebar: logo, name and status side by side in one row, with the "New" button next to them; tighter sections and quota bars.
 - `levity.openDiffOnEdit` now also opens files agy changed without asking, after the answer, with an **Undo** button in the editor title.
+- New: **Swarm replay** – replay a session as a timeline (one lane per agent, steps, messages, play/scrub) and export it as a single shareable HTML file. From the chat's title bar, the session list or "Levity: Replay Session".
+- New: **Swarm watchdog** – warns when a subagent loops on the same tool call, stalls for 10 minutes or burns tokens fast, with restart on Flash Lite, stop and agent map (`levity.watchdog`).
+- New: **Quota receipt** after each answer – quota used per window and tokens per agent (`levity.quotaReceipts`), plus an optional budget per answer (`levity.answerBudget`).
+- New: **Run when quota is back** – keep a message and send it automatically after the quota resets; also offered on quota errors.
+- New: **Quota forecast** in the sidebar ("At this pace: empty …").
+- New: **Agent Studio** – create and edit custom subagents with a form, and team presets you start in a new chat with one click.
+- New: the **context meter** compacts the conversation when clicked (`/compact`) and warns from 80 %.
+- New: **full-text search** in the session list – finds words in prompts and answers and shows a snippet.
+- New: lines agy changed are **marked in the editor** (gutter and scrollbar) until you edit them, and problems get a **Fix with agy** quick fix (`levity.highlightAgentChanges`, `levity.fixWithAgy`).
+- New: **Remote Control** – continue agy sessions in the Antigravity app on your phone; start and stop it from the sidebar or with "Levity: Remote Control".
+- New setting `levity.defaultThinking`: thinking level for new sessions, also those Levity starts for you (team presets, "Fix with agy").
+- Clearer help when Google rejects an account ("Eligibility check failed"): verify link, Google account, use another account, check again.
+- Review fixes: diff contents and change sets are capped and freed, timers are cleaned up, keyboard access for agent hover cards and pickers, reduced-motion support, copy works everywhere.
 
 ## 0.2.2 – 2026-12-10
 

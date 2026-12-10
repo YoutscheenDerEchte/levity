@@ -395,7 +395,13 @@ export function Composer(p: Props) {
           onClick={p.onFork} disabled={p.busy || p.disabled}><Icon name="branch" /></button>
         <span className="cb-spacer" />
         {p.queued > 0 && <span className="lv-pill">{p.queued} {t("queued")}</span>}
-        {ctxPct !== undefined && <span className="cb-ctx" title={`${t("Context")}: ${p.context!.used.toLocaleString()} / ${p.context!.size.toLocaleString()}`}>{ctxPct}%</span>}
+        {ctxPct !== undefined && (
+          <button type="button" className={`cb-ctx ${ctxPct >= 80 ? "warn" : ""}`} disabled={p.busy || p.disabled}
+            title={`${t("Context")}: ${p.context!.used.toLocaleString()} / ${p.context!.size.toLocaleString()}\n${t("Click to compact the conversation (/compact)")}`}
+            onClick={() => p.onSend({ text: "/compact", attachments: [] })}>
+            <span className="cb-ctx-ring" style={{ ["--p" as string]: `${Math.min(100, ctxPct)}` }} />{ctxPct}%
+          </button>
+        )}
         {p.busy ? (
           <button className="send stop" title={`${t("Stop")} (Esc)`} onClick={p.onStop}><Icon name="stop" /></button>
         ) : (
@@ -433,17 +439,26 @@ function PromptLibrary({ list, query, setQuery, canSave, onClose, onInsert, onSa
   list: SavedPrompt[]; query: string; setQuery: (q: string) => void; canSave: boolean;
   onClose: () => void; onInsert: (p: SavedPrompt) => void; onSave: () => void; onDelete: (id: string) => void;
 }) {
+  const [hi, setHi] = useState(0);
+  useEffect(() => { setHi(0); }, [query]);
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === "ArrowDown" && list.length) { e.preventDefault(); setHi((hi + 1) % list.length); }
+    else if (e.key === "ArrowUp" && list.length) { e.preventDefault(); setHi((hi - 1 + list.length) % list.length); }
+    else if (e.key === "Enter" && list[hi]) { e.preventDefault(); onInsert(list[hi]); }
+  };
   return (
     <div className="popover prompt-lib" onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
       <div className="slash-head">
         <Icon name="book" size={12} /><span>{t("Prompt library")}</span>
         <button className="lv-btn cb-icon" title={t("Close")} onClick={onClose}><Icon name="x" size={11} /></button>
       </div>
-      <input className="lib-search" autoFocus placeholder={t("Search prompts")} value={query} onChange={(e) => setQuery(e.target.value)} />
-      <ul>
+      <input className="lib-search" autoFocus placeholder={t("Search prompts")} value={query} onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={onKey} role="combobox" aria-expanded aria-controls="lv-prompt-list" aria-activedescendant={list[hi] ? `lv-prompt-${list[hi].id}` : undefined} />
+      <ul id="lv-prompt-list" role="listbox" aria-label={t("Prompt library")}>
         {list.length === 0 && <li className="popover-empty">{t("No saved prompts yet. Write a prompt and save it here.")}</li>}
-        {list.map((x) => (
-          <li key={x.id} className="lib-row" title={x.text} onMouseDown={(e) => { if ((e.target as HTMLElement).closest(".lib-del")) return; e.preventDefault(); onInsert(x); }}>
+        {list.map((x, i) => (
+          <li key={x.id} id={`lv-prompt-${x.id}`} role="option" aria-selected={i === hi} className={`lib-row ${i === hi ? "on" : ""}`} title={x.text}
+            onMouseEnter={() => setHi(i)} onMouseDown={(e) => { if ((e.target as HTMLElement).closest(".lib-del")) return; e.preventDefault(); onInsert(x); }}>
             <span className="lib-name">{x.name}</span>
             <span className="slash-desc">{x.text.replace(/\s+/g, " ")}</span>
             <button className="lv-btn cb-icon lib-del" title={t("Delete")} onClick={() => onDelete(x.id)}><Icon name="trash" size={11} /></button>
@@ -463,6 +478,23 @@ function Picker({ option, icon, open, setOpen, onPick, accent }: {
 }) {
   const current = option.options.find((o) => o.value === option.currentValue);
   const ref = useRef<HTMLDivElement>(null);
+  const [hi, setHi] = useState(-1);
+  useEffect(() => { if (open) setHi(Math.max(0, option.options.findIndex((o) => o.value === option.currentValue))); }, [open]);
+  const n = option.options.length;
+  const pick = (v: string) => { onPick(option.id, v); setOpen(false); };
+  const onKey = (e: React.KeyboardEvent) => {
+    if (!open) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setOpen(true); }
+      return;
+    }
+    if (e.key === "ArrowDown") { e.preventDefault(); setHi((hi + 1) % n); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setHi((hi - 1 + n) % n); }
+    else if (e.key === "Home") { e.preventDefault(); setHi(0); }
+    else if (e.key === "End") { e.preventDefault(); setHi(n - 1); }
+    else if ((e.key === "Enter" || e.key === " ") && option.options[hi]) { e.preventDefault(); pick(option.options[hi].value); }
+    else if (e.key === "Escape" || e.key === "Tab") setOpen(false);
+  };
+  const listId = `lv-picker-${option.id}`;
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
@@ -471,15 +503,19 @@ function Picker({ option, icon, open, setOpen, onPick, accent }: {
   }, [open]);
   return (
     <div className="picker" ref={ref}>
-      <button className={`chip ${accent ? "accent" : ""}`} onClick={() => setOpen(!open)} title={option.name} aria-haspopup="listbox" aria-expanded={open}>
+      <button className={`chip ${accent ? "accent" : ""}`} onClick={() => setOpen(!open)} onKeyDown={onKey} title={option.name}
+        aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? listId : undefined}
+        aria-activedescendant={open && option.options[hi] ? `${listId}-${hi}` : undefined}>
         <Icon name={icon} size={12} /> {current?.name ?? option.currentValue}
       </button>
       {open && (
-        <ul className="popover" role="listbox" aria-label={option.name}>
+        <ul className="popover" role="listbox" aria-label={option.name} id={listId}>
           <li className="popover-title">{option.name}</li>
-          {option.options.map((o) => (
-            <li key={o.value} role="option" aria-selected={o.value === option.currentValue} className={o.value === option.currentValue ? "on" : ""}
-              onMouseDown={(e) => { e.preventDefault(); onPick(option.id, o.value); setOpen(false); }}>
+          {option.options.map((o, i) => (
+            <li key={o.value} id={`${listId}-${i}`} role="option" aria-selected={o.value === option.currentValue}
+              className={`${o.value === option.currentValue ? "on" : ""} ${i === hi ? "hi" : ""}`}
+              onMouseEnter={() => setHi(i)}
+              onMouseDown={(e) => { e.preventDefault(); pick(o.value); }}>
               <span className="popover-check">{o.value === option.currentValue && <Icon name="check" size={12} />}</span>
               <span className="popover-label">
                 <span>{o.name}</span>

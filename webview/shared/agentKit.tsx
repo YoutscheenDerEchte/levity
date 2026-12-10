@@ -174,31 +174,52 @@ export function HoverInfo({ node, children, onOpenFile, className, rootId, onRes
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ left: number; top: number; up: boolean }>({ left: 0, top: 0, up: false });
   const ref = useRef<HTMLSpanElement>(null);
+  const iconRef = useRef<HTMLSpanElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
   const timer = useRef<number | undefined>(undefined);
+  const place = () => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r) return;
+    // Nach oben öffnen, wenn darunter kein Platz für das Popover ist
+    const below = window.innerHeight - r.bottom;
+    const up = below < 360 && r.top > below;
+    setPos({ left: Math.max(8, Math.min(r.left, window.innerWidth - 440)), top: up ? r.top - 6 : r.bottom + 6, up });
+  };
   const show = () => {
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => {
-      const r = ref.current?.getBoundingClientRect();
-      if (r) {
-        // Nach oben öffnen, wenn darunter kein Platz für das Popover ist
-        const below = window.innerHeight - r.bottom;
-        const up = below < 360 && r.top > below;
-        setPos({ left: Math.max(8, Math.min(r.left, window.innerWidth - 440)), top: up ? r.top - 6 : r.bottom + 6, up });
-      }
-      setOpen(true);
-    }, 280);
+    timer.current = window.setTimeout(() => { place(); setOpen(true); }, 280);
   };
+  const keep = () => window.clearTimeout(timer.current);
   const hide = () => { window.clearTimeout(timer.current); timer.current = window.setTimeout(() => setOpen(false), 200); };
+  // Tastatur: Enter/Leertaste öffnet sofort und setzt den Fokus ins Popover, Escape schließt wieder
+  const openByKey = () => {
+    window.clearTimeout(timer.current);
+    place();
+    setOpen(true);
+    requestAnimationFrame(() => popRef.current?.focus());
+  };
+  const closeByKey = () => { window.clearTimeout(timer.current); setOpen(false); iconRef.current?.focus(); };
   useEffect(() => () => window.clearTimeout(timer.current), []);
   return (
     <span ref={ref} className={`ag-hover ${className ?? ""}`} onMouseEnter={show} onMouseLeave={hide}>
       {children}
-      <span className="ag-hover-i" aria-hidden="true"><Icon name="info" size={12} /></span>
+      <span ref={iconRef} className="ag-hover-i" role="button" tabIndex={0} aria-label={t("Agent details")} aria-expanded={open}
+        onClick={(e) => { e.stopPropagation(); if (open) setOpen(false); else openByKey(); }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); openByKey(); }
+          if (e.key === "Escape" && open) { e.stopPropagation(); setOpen(false); }
+        }}>
+        <Icon name="info" size={12} />
+      </span>
       {open && createPortal(
         // An <body> hängen: in der Agentenkarte liegt der Knoten in einer verschobenen/gezoomten Fläche
         // (transform + overflow: hidden) – ein fixed-Popover würde dort abgeschnitten.
-        <div className={`ag-pop ${pos.up ? "up" : ""}`} style={{ left: pos.left, top: pos.top }}
-          onMouseEnter={show} onMouseLeave={hide} onClick={(e) => e.stopPropagation()}
+        <div ref={popRef} className={`ag-pop ${pos.up ? "up" : ""}`} style={{ left: pos.left, top: pos.top }}
+          role="dialog" aria-label={t("Agent details")} tabIndex={-1}
+          onMouseEnter={keep} onMouseLeave={hide} onClick={(e) => e.stopPropagation()}
+          onFocus={keep}
+          onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) hide(); }}
+          onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); closeByKey(); } }}
           onPointerDown={(e) => e.stopPropagation()}>
           <AgentInfo node={node} onOpenFile={onOpenFile} rootId={rootId} onRestart={onRestart} />
         </div>,

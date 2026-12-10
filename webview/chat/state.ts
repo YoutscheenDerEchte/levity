@@ -1,5 +1,5 @@
 // Übersetzt den Strom aus ACP-Updates in eine Zeitleiste für die Chat-Ansicht.
-import type { AgentNode, AgentSupport, AvailableCommand, ChangeSet, ConfigOption, EditorContext, HostToChat, Mention, PermissionOption, PromptExtras, PromptUsage, SavedPrompt, SwarmState, ToolCall, UsageGroup } from "../../src/shared/protocol";
+import type { AgentNode, AgentSupport, AvailableCommand, ChangeSet, ConfigOption, EditorContext, HostToChat, Mention, PermissionOption, PromptExtras, PromptUsage, QuotaWait, SavedPrompt, SwarmState, ToolCall, TurnReceipt, UsageGroup, WatchAlert } from "../../src/shared/protocol";
 
 export type Item =
   | { kind: "user"; id: string; text: string; queued?: boolean; attachments?: string[]; images?: string[] }
@@ -11,7 +11,10 @@ export type Item =
   | { kind: "permission"; id: string; requestId: number; toolCall: ToolCall; options: PermissionOption[]; resolved: boolean; choice?: string }
   | { kind: "notice"; id: string; tone: "error" | "info"; text: string; hint?: boolean }
   | { kind: "usage"; id: string; usage: PromptUsage; ms?: number }
-  | { kind: "quota"; id: string; groups?: UsageGroup[]; error?: string; loading?: boolean };
+  | { kind: "quota"; id: string; groups?: UsageGroup[]; error?: string; loading?: boolean }
+  | { kind: "receipt"; id: string; receipt: TurnReceipt }
+  | { kind: "watch"; id: string; alert: WatchAlert; dismissed?: boolean }
+  | { kind: "budget"; id: string; used: number; budget: number };
 
 export interface ChatState {
   sessionId: string | null;
@@ -33,6 +36,7 @@ export interface ChatState {
   swarm: SwarmState | null;
   agentSupport?: AgentSupport;
   goalSince?: number; // Start des aktuellen Ziels (nur in dieser Ansicht bekannt)
+  quotaWait?: QuotaWait | null; // Nachricht wartet auf freies Kontingent
 }
 
 /** Eine abzuschickende Nachricht samt Anhängen (auch für die Warteschlange). */
@@ -54,6 +58,7 @@ export type Action =
   | { type: "unqueue"; id: string }
   | { type: "clearQueue" }
   | { type: "quotaLoading" }
+  | { type: "dismissWatch"; id: string }
   | { type: "permissionChoice"; requestId: number; optionId: string | null };
 
 function closeThought(items: Item[], now: number): Item[] {
@@ -87,6 +92,8 @@ export function reducer(state: ChatState, action: Action): ChatState {
       return { ...state, queue: [] };
     case "quotaLoading":
       return { ...state, items: [...state.items, { kind: "quota", id: nid(), loading: true }] };
+    case "dismissWatch":
+      return { ...state, items: state.items.map((it) => it.kind === "watch" && it.id === action.id ? { ...it, dismissed: true } : it) };
     case "permissionChoice":
       return {
         ...state,
@@ -171,6 +178,15 @@ function hostReducer(state: ChatState, msg: HostToChat, now: number): ChatState 
       return { ...state, items: [...closeThought(state.items, now), { kind: "user", id: nid(), text: msg.text }] };
     case "prompts":
       return { ...state, prompts: msg.list };
+    case "receipt":
+      return { ...state, items: [...state.items, { kind: "receipt", id: nid(), receipt: msg.receipt }] };
+    case "watchAlert":
+      return { ...state, items: [...closeThought(state.items, now), { kind: "watch", id: nid(), alert: msg.alert }] };
+    case "budgetHit":
+      return { ...state, items: [...closeThought(state.items, now), { kind: "budget", id: nid(), used: msg.used, budget: msg.budget }] };
+    case "quotaWait":
+      return { ...state, quotaWait: msg.wait };
+    case "sendPrompt": // wird in App wie eine Nutzereingabe abgeschickt
     case "insertText":
     case "files":
     case "requestExport":

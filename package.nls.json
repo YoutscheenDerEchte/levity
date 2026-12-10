@@ -38,5 +38,16 @@
   "cfg.accent.mono": "Grey",
   "cmd.logout": "Sign out of agy",
   "cmd.switchAccount": "Switch agy account",
-  "cmd.undoAppliedChange": "Undo Change"
+  "cmd.undoAppliedChange": "Undo Change",
+  "cmd.openReplay": "Replay Session",
+  "cmd.openStudio": "Open Agent Studio",
+  "cmd.fixWithAgy": "Fix with agy",
+  "cmd.clearAgentMarks": "Clear agy Change Markers",
+  "cmd.remoteControl": "Remote Control (continue on phone)",
+  "cfg.quotaReceipts": "After each answer, show what it used of your quota (measured before and after) and which agents produced the tokens.",
+  "cfg.answerBudget": "Warn – and offer to stop – when a single answer uses more than this percentage of a weekly quota. `0` turns the budget off.",
+  "cfg.watchdog": "Watch subagents and warn when one keeps repeating the same step, makes no progress for 10 minutes or uses tokens very fast.",
+  "cfg.highlightAgentChanges": "Mark lines that agy changed in the editor gutter (until you change the file).",
+  "cfg.fixWithAgy": "Offer **Fix with agy** in the light bulb menu of errors and warnings.",
+  "cfg.defaultThinking": "Thinking level for new sessions – including sessions Levity starts for you (team presets, \"Fix with agy\", \"Try in a new chat\"). Empty: agy's default. Ignored if the model has no such level."
 }

@@ -180,7 +180,8 @@ body { background: var(--lv-bg); overflow: hidden; }
   background: linear-gradient(90deg, var(--lv-brand), var(--lv-brand-2), var(--lv-brand));
   background-size: 200% 100%; animation: lv-shimmer 2.5s linear infinite;
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor; mask-composite: exclude;
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
 }
 .composer textarea {
   display: block; width: 100%; resize: none; border: none; outline: none; background: transparent;
@@ -191,7 +192,12 @@ body { background: var(--lv-bg); overflow: hidden; }
 .composer-bar { display: flex; align-items: center; gap: 6px; padding: 6px 8px 8px; flex-wrap: wrap; }
 .cb-icon { padding: 4px; color: var(--lv-muted); }
 .cb-spacer { flex: 1; }
-.cb-ctx { font-size: 11px; color: var(--lv-muted); font-variant-numeric: tabular-nums; }
+.cb-ctx { display: inline-flex; align-items: center; gap: 4px; font: inherit; font-size: 11px; color: var(--lv-muted); font-variant-numeric: tabular-nums; border: 0; background: none; padding: 2px 5px; border-radius: 5px; cursor: pointer; }
+.cb-ctx:hover:not(:disabled) { background: var(--lv-subtle-2); color: var(--lv-fg); }
+.cb-ctx:disabled { cursor: default; }
+.cb-ctx:focus-visible { outline: 1px solid var(--lv-accent); }
+.cb-ctx.warn { color: var(--lv-warn); }
+.cb-ctx-ring { width: 11px; height: 11px; border-radius: 50%; background: conic-gradient(currentColor calc(var(--p) * 1%), var(--lv-subtle-2) 0); mask: radial-gradient(circle, transparent 3px, #000 3.5px); }
 
 .chip {
   display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
@@ -221,6 +227,7 @@ body { background: var(--lv-bg); overflow: hidden; }
 }
 .popover li { display: flex; align-items: flex-start; gap: 8px; padding: 5px 8px; border-radius: 5px; cursor: pointer; }
 .popover li:hover, .popover li.on { background: var(--vscode-list-hoverBackground); }
+.popover li.hi { background: var(--vscode-list-activeSelectionBackground, var(--vscode-list-hoverBackground)); color: var(--vscode-list-activeSelectionForeground, inherit); outline: 1px solid var(--vscode-focusBorder, transparent); outline-offset: -1px; }
 .popover li.popover-title { cursor: default; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--lv-muted); background: none; }
 .popover-check { width: 14px; flex: none; padding-top: 2px; }
 .popover-label { display: flex; flex-direction: column; }
@@ -444,3 +451,38 @@ body { background: var(--lv-bg); overflow: hidden; }
 .qc-fill.full { background: var(--lv-err); }
 .qc-val { text-align: right; font-variant-numeric: tabular-nums; }
 .qc-reset { grid-column: 2 / 4; font-size: 11px; color: var(--lv-muted); margin-top: -2px; }
+
+/* ---------- Kontingent-Beleg, Wächter, Budget, Warten auf Kontingent ---------- */
+.receipt { margin: -4px 0 10px; font-size: 11.5px; }
+.receipt-head { display: flex; align-items: center; gap: 6px; width: 100%; justify-content: flex-end; border: 0; background: none; color: var(--lv-muted); cursor: pointer; font: inherit; padding: 2px 0; font-variant-numeric: tabular-nums; }
+.receipt-head:hover { color: var(--lv-fg); }
+.receipt-head:focus-visible { outline: 1px solid var(--lv-accent); }
+.receipt-title { font-weight: 600; }
+.receipt-main strong { color: var(--lv-fg); font-weight: 600; }
+.receipt-body { margin-top: 6px; padding: 8px 10px; border: 1px solid var(--lv-border); border-radius: var(--lv-radius); display: flex; flex-direction: column; gap: 10px; background: var(--lv-subtle); }
+.receipt-sec { display: flex; flex-direction: column; gap: 4px; }
+.receipt-sub { font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; }
+.receipt-row { display: grid; grid-template-columns: minmax(90px, 1.3fr) 2fr auto auto; gap: 8px; align-items: center; font-variant-numeric: tabular-nums; }
+.receipt-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.receipt-val { text-align: right; min-width: 44px; }
+.receipt-bar { position: relative; height: 6px; border-radius: 3px; background: var(--lv-subtle-2); overflow: hidden; display: flex; }
+.rb-left { background: color-mix(in srgb, var(--lv-ok, #3fb950) 55%, transparent); }
+.rb-used { background: var(--lv-warn, #d29922); }
+.rb-share { background: color-mix(in srgb, var(--lv-brand-2) 80%, transparent); border-radius: 3px; }
+.rb-share.main { background: var(--lv-brand); }
+
+.watch-card { margin: 4px 0 12px; padding: 10px 12px; border-radius: var(--lv-radius); display: flex; flex-direction: column; gap: 6px;
+  border: 1px solid color-mix(in srgb, var(--lv-warn, #d29922) 45%, transparent); background: color-mix(in srgb, var(--lv-warn, #d29922) 8%, transparent); }
+.watch-card.budget { border-color: color-mix(in srgb, var(--lv-brand) 45%, transparent); background: color-mix(in srgb, var(--lv-brand) 8%, transparent); }
+.watch-head { display: flex; align-items: center; gap: 6px; }
+.watch-head > svg { color: var(--lv-warn, #d29922); }
+.watch-card.budget .watch-head > svg { color: var(--lv-brand); }
+.watch-text { font-size: 12.5px; }
+.watch-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.watch-actions .lv-btn { display: inline-flex; align-items: center; gap: 5px; }
+
+.quota-wait { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; padding: 8px 12px; border-radius: var(--lv-radius);
+  border: 1px dashed color-mix(in srgb, var(--lv-brand) 55%, transparent); background: color-mix(in srgb, var(--lv-brand) 6%, transparent); }
+.quota-wait > svg { color: var(--lv-brand); flex: none; }
+.qw-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; font-size: 12px; }
+.qw-msg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--lv-muted); font-style: italic; }

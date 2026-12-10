@@ -8,7 +8,10 @@
 
 .ag-hover { position: relative; display: inline-flex; align-items: center; gap: 6px; min-width: 0; cursor: help; }
 .ag-hover-i { display: inline-flex; color: var(--lv-muted); opacity: .7; transition: opacity .15s, color .15s; flex: none; }
-.ag-hover:hover .ag-hover-i { opacity: 1; color: var(--lv-brand); }
+.ag-hover:hover .ag-hover-i, .ag-hover-i:focus-visible { opacity: 1; color: var(--lv-brand); }
+.ag-hover-i { cursor: pointer; border-radius: 3px; }
+.ag-hover-i:focus-visible { outline: 1px solid var(--lv-accent); outline-offset: 1px; }
+.ag-pop:focus { outline: none; }
 .ag-pop {
   position: fixed; z-index: 50; width: min(420px, calc(100vw - 16px)); max-height: min(420px, 60vh); overflow: auto;
   padding: 10px 12px; border-radius: var(--lv-radius); cursor: auto;

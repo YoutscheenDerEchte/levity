@@ -12,6 +12,8 @@ import logo from "../shared/logo.png?inline";
 import { initialState, reducer, type QueuedPrompt } from "./state";
 import { ChangesCard } from "./ChangesCard";
 import { QuotaCard } from "./QuotaCard";
+import { BudgetCard, QuotaWaitBar, ReceiptCard, WatchCard } from "./TurnCards";
+import { AGE_HELP_URL, eligibilityIssue } from "../../src/shared/eligibility";
 import { checkModelQuota, isQuotaError, resetTime, type QuotaCheck } from "../../src/shared/quota";
 import { Markdown } from "./Markdown";
 import { PermissionCard, PlanBlock, ThoughtBlock, ToolBlock, Working, Bullet, type PermissionBadge } from "./Blocks";
@@ -30,6 +32,7 @@ export function App() {
   const [openPrompts, setOpenPrompts] = useState(0);
   const [supportHidden, setSupportHidden] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
+  const [hostSend, setHostSend] = useState<{ p: QueuedPrompt; n: number } | null>(null);
   const itemsRef = useRef(state.items);
   itemsRef.current = state.items;
   const titleRef = useRef(state.title);
@@ -42,6 +45,7 @@ export function App() {
       if (msg.type === "init") { setLocale(msg.init.locale); setWorkspaceRoot(msg.init.workspace); }
       if (msg.type === "insertText") setInsert((cur) => ({ text: msg.text, mentions: msg.mentions, n: (cur?.n ?? 0) + 1 }));
       if (msg.type === "requestExport") exportChat();
+      if (msg.type === "sendPrompt") setHostSend((cur) => ({ p: { text: msg.text, mentions: msg.mentions }, n: (cur?.n ?? 0) + 1 }));
       dispatch({ type: "host", msg });
     });
     send({ type: "ready" });
@@ -56,6 +60,11 @@ export function App() {
       dispatchPrompt(next);
     }
   }, [state.busy, state.queue.length, state.sessionId]);
+
+  // Vom Host angestoßene Nachrichten (Team starten, „Mit agy beheben“, Kontingent zurück) wie eine Eingabe abschicken
+  useEffect(() => {
+    if (hostSend && state.sessionId) { onSend(hostSend.p); setHostSend(null); }
+  }, [hostSend, state.sessionId]);
 
   // Am Ende kleben, solange der Nutzer nicht hochgescrollt hat
   useLayoutEffect(() => {
@@ -86,10 +95,17 @@ export function App() {
     dispatchPrompt(p);
   }
 
-  function releaseQuotaHold(mode: "switch" | "anyway" | "cancel") {
+  /** Nachricht zurückstellen und abschicken, sobald das Kontingent wieder frei ist. */
+  function queueForQuota(p: QueuedPrompt) {
+    send({ type: "queueForQuota", text: p.text, mentions: p.mentions });
+  }
+  const lastUserText = () => [...state.items].reverse().find((it): it is Extract<typeof it, { kind: "user" }> => it.kind === "user")?.text;
+
+  function releaseQuotaHold(mode: "switch" | "anyway" | "cancel" | "wait") {
     const hold = quotaHold;
     setQuotaHold(null);
     if (!hold) return;
+    if (mode === "wait") { queueForQuota(hold.prompt); return; }
     if (mode === "cancel") { setInsert((cur) => ({ text: hold.prompt.text, mentions: hold.prompt.mentions, n: (cur?.n ?? 0) + 1 })); return; }
     const alt = hold.check.alternative;
     dispatchPrompt(hold.prompt, mode === "switch" && alt && modelOption ? { configId: modelOption.id, value: alt.value } : undefined);
@@ -133,7 +149,7 @@ export function App() {
       case "whatsnew": send({ type: "runCommand", command: "levity.whatsNew" }); return true;
 
       case "changes": {
-        const last = [...state.items].reverse().find((i) => i.kind === "changes" && i.set.files.some((f) => f.undoable && !i.undone.includes(f.path)));
+        const last = state.items.findLast((i) => i.kind === "changes" && i.set.files.some((f) => f.undoable && !i.undone.includes(f.path)));
         if (!last || last.kind !== "changes") return fail(t("No changes to undo."));
         send({ type: "undoChanges", setId: last.set.id });
         return true;
@@ -249,11 +265,30 @@ export function App() {
                     <Bullet tone={it.tone === "error" ? "err" : "muted"} />
                     <div className="tl-body">
                       {it.tone === "error" ? <><strong>{t("Error")}:</strong> {it.text}</> : t(it.text)}
-                      {it.tone === "error" && isQuotaError(it.text) && quotaAlternative && modelOption && (
+                      {it.tone === "error" && (() => {
+                        const e = eligibilityIssue(it.text);
+                        if (!e) return null;
+                        return (
+                          <div className="quota-fix">
+                            {e.url
+                              ? <button className="lv-btn primary" onClick={() => send({ type: "openUrl", url: e.url! })}>{t("Verify account")}</button>
+                              : e.kind === "age" && <button className="lv-btn primary" onClick={() => send({ type: "openUrl", url: AGE_HELP_URL })}>{t("Open Google account")}</button>}
+                            <button className="lv-btn secondary" onClick={() => send({ type: "runCommand", command: "levity.switchAccount" })}>{t("Use another account")}</button>
+                          </div>
+                        );
+                      })()}
+                      {it.tone === "error" && isQuotaError(it.text) && (quotaAlternative && modelOption || lastUserText()) && (
                         <div className="quota-fix">
-                          <button className="lv-btn primary" onClick={() => send({ type: "setConfig", configId: modelOption.id, value: quotaAlternative.value })}>
-                            {t("Switch to")} {quotaAlternative.name}
-                          </button>
+                          {quotaAlternative && modelOption && (
+                            <button className="lv-btn primary" onClick={() => send({ type: "setConfig", configId: modelOption.id, value: quotaAlternative.value })}>
+                              {t("Switch to")} {quotaAlternative.name}
+                            </button>
+                          )}
+                          {lastUserText() && !state.quotaWait && (
+                            <button className="lv-btn secondary" onClick={() => queueForQuota({ text: lastUserText()! })}>
+                              <Icon name="clock" size={11} /> {t("Retry when quota is back")}
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -263,6 +298,12 @@ export function App() {
                 return <ChangesCard key={it.id} set={it.set} undone={it.undone} />;
               case "quota":
                 return <QuotaCard key={it.id} groups={it.groups} error={it.error} loading={it.loading} />;
+              case "receipt":
+                return <ReceiptCard key={it.id} receipt={it.receipt} />;
+              case "watch":
+                return it.dismissed ? null : <WatchCard key={it.id} alert={it.alert} onDismiss={() => dispatch({ type: "dismissWatch", id: it.id })} />;
+              case "budget":
+                return <BudgetCard key={it.id} used={it.used} budget={it.budget} busy={state.busy} />;
               case "usage":
                 return (
                   <div key={it.id} className="usage-line" title={`${t("Input")}: ${(it.usage.inputTokens ?? 0).toLocaleString()} · ${t("Output")}: ${(it.usage.outputTokens ?? 0).toLocaleString()} · ${t("Cache")}: ${(it.usage.cachedReadTokens ?? 0).toLocaleString()}${it.usage.thoughtTokens ? ` · ${t("Thinking")}: ${it.usage.thoughtTokens.toLocaleString()}` : ""}`}>
@@ -308,6 +349,7 @@ export function App() {
           onStop={() => send({ type: "cancel" })}
           onContinue={() => sendGoalPrompt(t("Continue working on the goal."))}
           onEnd={() => sendGoalPrompt(t("Cancel the goal. Stop working on it."))} />}
+        {state.quotaWait && <QuotaWaitBar wait={state.quotaWait} />}
         {quotaHold && (
           <div className="quota-card">
             <div className="quota-title"><Icon name="warn" size={13} /> {t("Quota used up")}: {quotaHold.check.group.name}</div>
@@ -321,7 +363,8 @@ export function App() {
                   {t("Switch to")} {quotaHold.check.alternative.name} {t("and send")}
                 </button>
               )}
-              <button className="lv-btn secondary" onClick={() => releaseQuotaHold("anyway")}>{t("Send anyway")}</button>
+              <button className="lv-btn secondary" onClick={() => releaseQuotaHold("wait")}><Icon name="clock" size={11} /> {t("Run when quota is back")}</button>
+              <button className="lv-btn" onClick={() => releaseQuotaHold("anyway")}>{t("Send anyway")}</button>
               <button className="lv-btn" onClick={() => releaseQuotaHold("cancel")}>{t("Cancel")}</button>
             </div>
           </div>

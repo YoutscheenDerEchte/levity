@@ -2,6 +2,10 @@ import * as vscode from "vscode";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+}
+
 /** Baut das HTML-Gerüst für eine Webview mit strenger CSP. `entry` = "sidebar" | "chat". */
 export function webviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri, entry: string, title: string): string {
   const base = vscode.Uri.joinPath(extensionUri, "dist", "webview");
@@ -22,7 +26,7 @@ export function webviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri, e
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>${title}</title>
+<title>${escapeHtml(title)}</title>
 ${css ? `<link rel="stylesheet" href="${css}">` : ""}
 </head>
 <body>

@@ -78,7 +78,7 @@ fs.writeFileSync(settingsFile, JSON.stringify({
   "workbench.startupEditor": "none",
   "workbench.secondarySideBar.defaultVisibility": "hidden",
   "chat.commandCenter.enabled": false,
-  "update.mode": "none",
+  "update.mode": "none", "levity.defaultThinking": "low",
 }, null, 2));
 fs.writeFileSync(path.join(ws, "README.md"), "# Levity tour workspace\n");
 
@@ -118,10 +118,10 @@ async function submit(chat, text) {
   await typeIn(chat, text); await chat.locator("textarea").press("Enter"); await sleep(500);
   if ((await chat.locator("textarea").inputValue()).trim()) await chat.locator("textarea").press("Enter");
 }
-/** Testläufe schonen das Kontingent: Sonnet mit Denkstufe Low. */
+/** Testläufe schonen das Kontingent: Sonnet (sonst Hydrogen, je nach Konto) mit Denkstufe Low. */
 async function cheapModel(chat) {
-  for (const [cmd, re] of [["/model sonnet", /sonnet/i], ["/effort low", /low/i]]) {
-    const ta = chat.locator("textarea");
+  const ta = chat.locator("textarea");
+  const run = async (cmd, re) => {
     await ta.click(); await ta.fill(""); await ta.type(cmd, { delay: 15 }); await win.waitForTimeout(700);
     await ta.press("Enter"); await win.waitForTimeout(1500);
     if ((await ta.inputValue()).trim()) {
@@ -130,9 +130,17 @@ async function cheapModel(chat) {
       if ((await ta.inputValue()).trim()) await ta.press("Enter");
       await win.waitForTimeout(1500);
     }
+    await ta.fill("");
+  };
+  const bar = async () => (await chat.locator(".composer-bar").innerText()).replace(/\s+/g, " ");
+  let model;
+  for (const [name, re] of [["sonnet", /sonnet/i], ["hydrogen", /hydrogen/i]]) {
+    if (!re.test(await bar())) await run(`/model ${name}`, re);
+    if (re.test(await bar())) { model = re; break; }
   }
-  const bar = await chat.locator(".composer-bar").innerText();
-  if (!/sonnet/i.test(bar) || !/low/i.test(bar)) throw new Error(`Sonnet/Low nicht gesetzt: ${bar.replace(/\s+/g, " ")}`);
+  await run("/effort low", /low/i);
+  const b = await bar();
+  if (!model || !/low/i.test(b)) throw new Error(`Sonnet/Hydrogen + Low nicht gesetzt: ${b}`);
 }
 
 const sessionIds = async (sb) => sb.locator(".sb-row[data-session]").evaluateAll((els) => els.map((e) => e.getAttribute("data-session")));
@@ -171,6 +179,7 @@ await step("chat", async () => {
   await sb.locator(".sb-cta").click();
   chat = await frameWith("textarea", 60000);
   await sleep(6000);
+  log("Neue Sitzung:", (await chat.locator(".composer-bar").innerText()).replace(/\s+/g, " "));
   await cheapModel(chat);
   await shot("chat-empty");
   await typeIn(chat, "/"); await sleep(1000); await shot("slash-menu");
