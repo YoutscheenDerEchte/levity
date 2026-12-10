@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: closing a chat while agy was waiting for a permission could make the sidebar show "Webview is disposed" and a Sign-in button.
+- Session search shows the match earlier in its snippet, so it stays visible in a narrow sidebar.
+- New animations in the README: agent cards and agent map, Agent Studio, swarm replay, "Fix with agy" and the session search.
+
 ## 0.3.0 – 2026-12-10
 
 - Installing and updating agy no longer opens a terminal: Levity runs Google's official script in the background and shows a progress bar, the current step and an optional log in the sidebar. If it fails, you can try again or fall back to the terminal.

@@ -1044,11 +1044,14 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
       this.usageError = undefined;
       this.needsLogin = false;
       this.loginError = undefined;
-      for (const p of this.panels) p.post({ type: "quota", groups: this.usage });
-      void this.fetchTierQuietly();
     } catch (e) {
       this.usageError = errorText(e);
       this.noteAuthError(e);
+    }
+    // außerhalb von try: ein Fehler beim Senden ist kein Verbrauchs- oder Anmeldefehler
+    if (!this.usageError) {
+      for (const p of this.panels) p.post({ type: "quota", groups: this.usage! });
+      void this.fetchTierQuietly();
     }
     this.changed.fire();
   }

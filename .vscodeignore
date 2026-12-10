@@ -3,6 +3,7 @@ webview/**
 test/**
 scripts/**
 docs/**
+promo/**
 probe-output/**
 node_modules/**
 .vscode/**

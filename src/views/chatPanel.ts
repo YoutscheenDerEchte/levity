@@ -78,6 +78,7 @@ export class ChatPanel {
   autoTitle = false;
   configOptions: ConfigOption[] = [];
   private ready = false;
+  private closed = false; // Fenster geschlossen: nichts mehr senden
   private queue: HostToChat[] = [];
   private permissionSeq = 1;
   private static seq = 0;
@@ -108,8 +109,9 @@ export class ChatPanel {
   }
 
   post(msg: HostToChat): void {
+    if (this.closed) return;
     if (!this.ready) { this.queue.push(msg); return; }
-    void this.panel.webview.postMessage(msg);
+    try { void this.panel.webview.postMessage(msg).then(undefined, () => {}); } catch { /* Fenster gerade geschlossen */ }
   }
 
   attachSession(sessionId: string, configOptions: ConfigOption[]): void {
@@ -399,8 +401,12 @@ export class ChatPanel {
   }
 
   private dispose(): void {
-    this.cancelPendingPermissions();
-    this.host.disposed(this);
-    for (const d of this.disposables) d.dispose();
+    this.closed = true;
+    // Abmelden beim Host darf nie ausfallen – sonst bleibt ein totes Panel zurück, an das weiter gesendet wird
+    try { this.cancelPendingPermissions(); }
+    finally {
+      this.host.disposed(this);
+      for (const d of this.disposables) d.dispose();
+    }
   }
 }

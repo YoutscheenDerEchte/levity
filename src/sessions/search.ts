@@ -9,7 +9,8 @@ const RADIUS = 48;
 
 /** Ausschnitt um die Fundstelle, Zeilenumbrüche zu Leerzeichen. */
 export function snippetAround(text: string, idx: number, len: number): string {
-  const from = Math.max(0, idx - RADIUS);
+  // wenig Text davor, damit der Treffer auch in der schmalen Seitenleiste sichtbar bleibt
+  const from = Math.max(0, idx - Math.round(RADIUS / 2));
   const to = Math.min(text.length, idx + len + RADIUS);
   return `${from > 0 ? "…" : ""}${text.slice(from, to).replace(/\s+/g, " ").trim()}${to < text.length ? "…" : ""}`;
 }

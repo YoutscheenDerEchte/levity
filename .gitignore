@@ -7,3 +7,5 @@ probe-output/
 .tour/
 # Eigene Bildschirmfotos (Windows-Snipping-Tool) nicht einchecken
 Screenshot *.png
+# Werbevideos (groß, nicht ins Repo)
+promo/

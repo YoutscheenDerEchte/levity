@@ -2,7 +2,7 @@
 
 **A calm, visual agent chat for the Antigravity CLI (`agy`) in VS Code – with a real overview of every agent at work.**
 
-![Levity: a team of subagents at work – live cards in the chat, agent map with messages on the right](media/screenshots/hero.gif)
+![Levity: three subagents review a project in parallel – live agent cards in the chat, the agent map with a nested subagent and the messages between agents on the right, hover cards with model, definition and brief](media/screenshots/hero.gif)
 
 > Found a bug or missing something? Please report it
 > (sidebar → bug icon, or **Levity: Report a Problem** – opens a GitHub issue with your versions filled in).
@@ -32,7 +32,25 @@ Levity makes it visible:
 
 Hover any agent – in the chat or on the map – to see its model, its brief and its definition, and to restart it with another model:
 
-![Hovering agent cards: model, restart options, agent definition and brief](media/screenshots/agents-hover.gif)
+![Hover cards on the agent map and in the chat: model, restart with another model, agent definition and brief](media/screenshots/agents-hover.gif)
+
+## See it in action
+
+**Agent Studio and team presets** – start a saved team with one click; the quota receipt shows what the answer cost, per agent:
+
+![Agent Studio: a custom agent and a team preset, the team runs as two parallel subagents, then the quota receipt lists the cost per agent](media/screenshots/team.gif)
+
+**Swarm replay** – one lane per agent, every step and every message, at up to 4× speed:
+
+![Swarm replay of a finished team session: timeline with one lane per agent, step details and the messages between agents](media/screenshots/replay.gif)
+
+**Fix with agy** – straight from the light bulb on a TypeScript error:
+
+![Quick fix "Fix with agy" on a type error in cart.ts; agy reads the file, fixes the line and the diff shows up in the chat](media/screenshots/fix.gif)
+
+**Full-text session search** – finds words in your prompts and in agy's answers:
+
+![Typing "missing tests" in the sidebar search finds the matching session with a highlighted snippet](media/screenshots/search.gif)
 
 ## Screenshots
 
