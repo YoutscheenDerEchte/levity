@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.1 – 2026-12-10
 
 - Fixed: closing a chat while agy was waiting for a permission could make the sidebar show "Webview is disposed" and a Sign-in button.
 - Session search shows the match earlier in its snippet, so it stays visible in a narrow sidebar.
