@@ -4,7 +4,7 @@
 
 ![Levity: a team of subagents at work – live cards in the chat, agent map with messages on the right](media/screenshots/hero.gif)
 
-> **Preview.** Levity is young: expect rough edges, and please report them
+> Found a bug or missing something? Please report it
 > (sidebar → bug icon, or **Levity: Report a Problem** – opens a GitHub issue with your versions filled in).
 >
 > Levity is an independent open-source project. It is **not affiliated with, endorsed by or sponsored by Google or Anthropic.**

@@ -2,7 +2,7 @@
   "name": "levity",
   "displayName": "Levity – Antigravity CLI (agy) Agent Chat",
   "description": "%ext.description%",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "publisher": "Levity",
   "license": "MIT",
   "repository": {
@@ -17,7 +17,6 @@
     "url": "https://ko-fi.com/levity_youtscheen"
   },
   "icon": "media/icon.png",
-  "preview": true,
   "galleryBanner": {
     "color": "#0e1016",
     "theme": "dark"

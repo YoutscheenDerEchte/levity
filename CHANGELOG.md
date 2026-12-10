@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 – 2026-12-10
 
 - Installing and updating agy no longer opens a terminal: Levity runs Google's official script in the background and shows a progress bar, the current step and an optional log in the sidebar. If it fails, you can try again or fall back to the terminal.
 - Signing in no longer goes through a terminal: "Continue with Google" opens your browser and Levity continues on its own once you are signed in. Gemini Enterprise and Agent Platform are under "Other sign-in options".
