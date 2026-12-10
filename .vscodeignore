@@ -16,4 +16,7 @@ tsconfig.json
 **/*.map
 assets/**
 .tour/**
-media/screenshots/**
+# Aus media/ nur die Symbole ausliefern (keine Screenshots oder sonstigen Bilder)
+media/**
+!media/icon.png
+!media/activity.png

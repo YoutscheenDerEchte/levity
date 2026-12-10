@@ -5,3 +5,5 @@ out/
 probe-output/
 .vscode-test/
 .tour/
+# Eigene Bildschirmfotos (Windows-Snipping-Tool) nicht einchecken
+Screenshot *.png

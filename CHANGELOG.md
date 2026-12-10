@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.2.1 – 2026-12-10
+## 0.2.2 – 2026-12-10
+
+(Includes everything planned for 0.2.1, which was not released separately.)
 
 - Terminal output without agy's filler lines ("Command exited with code 0 … Command output:"); a small badge shows the exit code (✓ 0 / ✗ 1).
 - Permissions no longer add a second row: the tool row gets an "allowed" / "denied" badge.
