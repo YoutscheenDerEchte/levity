@@ -23,6 +23,7 @@
   "cmd.showCommandLog": "Show Command Log",
   "cmd.openAgentMap": "Open Agent Map",
   "cmd.manageMcp": "Manage MCP Servers, Plugins & Schedules",
+  "cmd.openCatalog": "Browse Plugins & MCP Servers",
   "cmd.whatsNew": "What's New",
   "cfg.notifications": "Show a notification when agy finishes a longer answer or asks for permission while VS Code is in the background.",
   "cfg.accent": "Accent colour of the Levity views.",

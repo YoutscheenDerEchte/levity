@@ -16,6 +16,7 @@ export default defineConfig({
         sidebar: "webview/sidebar/main.tsx",
         chat: "webview/chat/main.tsx",
         agents: "webview/agents/main.tsx",
+        catalog: "webview/catalog/main.tsx",
       },
       output: {
         entryFileNames: "[name].js",

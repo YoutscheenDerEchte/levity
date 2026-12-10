@@ -10,7 +10,8 @@ export type Item =
   | { kind: "plan"; id: string; entries: { content: string; status: string }[] }
   | { kind: "permission"; id: string; requestId: number; toolCall: ToolCall; options: PermissionOption[]; resolved: boolean; choice?: string }
   | { kind: "notice"; id: string; tone: "error" | "info"; text: string }
-  | { kind: "usage"; id: string; usage: PromptUsage; ms?: number };
+  | { kind: "usage"; id: string; usage: PromptUsage; ms?: number }
+  | { kind: "quota"; id: string; groups?: UsageGroup[]; error?: string; loading?: boolean };
 
 export interface ChatState {
   sessionId: string | null;
@@ -52,6 +53,7 @@ export type Action =
   | { type: "dequeue" }
   | { type: "unqueue"; id: string }
   | { type: "clearQueue" }
+  | { type: "quotaLoading" }
   | { type: "permissionChoice"; requestId: number; optionId: string | null };
 
 function closeThought(items: Item[], now: number): Item[] {
@@ -83,6 +85,8 @@ export function reducer(state: ChatState, action: Action): ChatState {
       return { ...state, queue: state.queue.filter((q) => q.id !== action.id) };
     case "clearQueue":
       return { ...state, queue: [] };
+    case "quotaLoading":
+      return { ...state, items: [...state.items, { kind: "quota", id: nid(), loading: true }] };
     case "permissionChoice":
       return {
         ...state,
@@ -145,6 +149,14 @@ function hostReducer(state: ChatState, msg: HostToChat, now: number): ChatState 
       return { ...state, editorContext: msg.ctx };
     case "quota":
       return { ...state, quota: msg.groups };
+    case "quotaCard": {
+      // die zuletzt angelegte Ladekarte füllen, sonst eine neue anhängen
+      const card: Item = { kind: "quota", id: nid(), groups: msg.groups, error: msg.error };
+      let idx = -1;
+      state.items.forEach((it, i) => { if (it.kind === "quota" && it.loading) idx = i; });
+      const items = idx >= 0 ? state.items.map((it, i) => i === idx ? { ...card, id: it.id } : it) : [...state.items, card];
+      return { ...state, items, quota: msg.groups ?? state.quota };
+    }
     case "changes":
       return { ...state, items: [...closeThought(state.items, now), { kind: "changes", id: nid(), set: msg.set, undone: [] }] };
     case "changesUndone":

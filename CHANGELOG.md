@@ -24,6 +24,10 @@
 - Accent colours (`levity.accent`: feather, ocean, forest, sunset, mono).
 - Sidebar section for MCP servers (add, enable/disable, remove), plugins (install, enable/disable, uninstall) and schedules (list, open, delete; new ones via agy's /schedule).
 - "What's new" after an update.
+- Plugins & MCP servers catalog (`/plugins`, sidebar, command palette): agy's official and partner plugins with search,
+  categories and developer recommendations, plus recommended MCP servers (Playwright, Context7, Memory, Filesystem …);
+  one-click install. Works behind company proxies.
+- `/usage` shows the quota as a card in the chat; `/mcp` opens a quick menu (enable, disable, remove, add, catalog).
 - Goal mode (`/goal`): goal bar above the input with status (working, paused, reached, cancelled), running time and
   pause / continue / end; agy's hidden completion markers become a clear "Goal reached" line.
 - Teamwork (`/teamwork`): the team lead shows up as a "Team" card with its members.

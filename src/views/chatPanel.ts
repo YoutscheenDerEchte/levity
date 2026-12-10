@@ -50,6 +50,7 @@ export interface ChatPanelHost {
   forkSession(panel: ChatPanel): Promise<void>;
   editorContext(): EditorContext | null;
   quotaGroups(): UsageGroup[] | undefined;
+  loadUsage(): Promise<{ groups?: UsageGroup[]; error?: string }>;
   savedPrompts(): SavedPrompt[];
   savePrompt(text: string): Promise<void>;
   deletePrompt(id: string): Promise<void>;
@@ -87,7 +88,7 @@ export class ChatPanel {
       retainContextWhenHidden: true,
       localResourceRoots: [vscode.Uri.joinPath(extensionUri, "dist", "webview")],
     });
-    this.panel.iconPath = vscode.Uri.joinPath(extensionUri, "media", "levity.svg");
+    this.panel.iconPath = vscode.Uri.joinPath(extensionUri, "media", "icon.png");
     this.panel.webview.html = webviewHtml(this.panel.webview, extensionUri, "chat", title);
     this.panel.webview.onDidReceiveMessage((m: ChatToHost) => this.onMessage(m), null, this.disposables);
     this.panel.onDidDispose(() => this.dispose(), null, this.disposables);
@@ -261,8 +262,8 @@ export class ChatPanel {
       case "runCommand":
         switch (m.command) {
           case "levity.openSettings": await vscode.commands.executeCommand("workbench.action.openSettings", "levity"); break;
-          case "levity.showUsage": await vscode.commands.executeCommand("levity.sidebar.focus"); break;
-          case "levity.newSession": case "levity.manageMcp": case "levity.whatsNew": case "levity.login": case "levity.refresh":
+          case "levity.showUsage": this.post({ type: "quotaCard", ...(await this.host.loadUsage()) }); break;
+          case "levity.newSession": case "levity.manageMcp": case "levity.openCatalog": case "levity.whatsNew": case "levity.login": case "levity.refresh":
             await vscode.commands.executeCommand(m.command);
             break;
         }

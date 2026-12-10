@@ -5,10 +5,18 @@
   "version": "0.2.0",
   "publisher": "levity-dev",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/YoutscheenDerEchte/levity.git"
+  },
+  "bugs": {
+    "url": "https://github.com/YoutscheenDerEchte/levity/issues"
+  },
+  "homepage": "https://github.com/YoutscheenDerEchte/levity#readme",
   "icon": "media/icon.png",
   "preview": true,
   "galleryBanner": {
-    "color": "#1e1b2e",
+    "color": "#0e1016",
     "theme": "dark"
   },
   "private": true,
@@ -41,7 +49,7 @@
         {
           "id": "levity",
           "title": "Levity",
-          "icon": "media/levity.svg"
+          "icon": "media/activity.png"
         }
       ]
     },
@@ -113,6 +121,11 @@
       {
         "command": "levity.manageMcp",
         "title": "%cmd.manageMcp%",
+        "category": "Levity"
+      },
+      {
+        "command": "levity.openCatalog",
+        "title": "%cmd.openCatalog%",
         "category": "Levity"
       },
       {
@@ -239,7 +252,7 @@
             "title": "%wt.install.title%",
             "description": "%wt.install.desc%",
             "media": {
-              "image": "media/levity.svg",
+              "image": "media/icon.png",
               "altText": "Levity"
             },
             "completionEvents": [
@@ -251,7 +264,7 @@
             "title": "%wt.signin.title%",
             "description": "%wt.signin.desc%",
             "media": {
-              "image": "media/levity.svg",
+              "image": "media/icon.png",
               "altText": "Levity"
             },
             "completionEvents": [
@@ -263,7 +276,7 @@
             "title": "%wt.session.title%",
             "description": "%wt.session.desc%",
             "media": {
-              "image": "media/levity.svg",
+              "image": "media/icon.png",
               "altText": "Levity"
             },
             "completionEvents": [

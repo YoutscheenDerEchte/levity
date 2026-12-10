@@ -23,6 +23,7 @@
   "cmd.showCommandLog": "Befehlsprotokoll anzeigen",
   "cmd.openAgentMap": "Agenten-Karte öffnen",
   "cmd.manageMcp": "MCP-Server, Plugins und Zeitpläne verwalten",
+  "cmd.openCatalog": "Plugins & MCP-Server entdecken",
   "cmd.whatsNew": "Was ist neu",
   "cfg.notifications": "Benachrichtigen, wenn agy eine längere Antwort beendet oder eine Erlaubnis braucht, während VS Code im Hintergrund ist.",
   "cfg.accent": "Akzentfarbe der Levity-Ansichten.",

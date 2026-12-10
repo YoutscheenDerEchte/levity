@@ -3,6 +3,7 @@ import type { HostToSidebar, SessionListItem, SetupInfo, SidebarState, SidebarTo
 import { onHostMessage, post, getState, setState } from "../shared/vscode";
 import { formatReset, relativeTime, setLocale, t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
+import logo from "../shared/logo.png?inline";
 
 const send = (m: SidebarToHost) => post(m);
 
@@ -24,8 +25,21 @@ export function App() {
 
   if (!state) return <div className="sb-loading"><span className="lv-dot run" /></div>;
 
+  const ready = state.setup.step === "ready";
+  const status = !state.agy.found ? t("agy not found") : !ready ? t("Not signed in") : `agy ${state.agy.version ?? ""}${state.tier ? ` · ${state.tier}` : ""}`;
   return (
     <div className="sb">
+      <header className="sb-brand">
+        <img className="sb-logo" src={logo} alt="" />
+        <div className="sb-brand-text">
+          <div className="sb-wordmark">Levity</div>
+          <div className="sb-status" title={status}><span className={`lv-dot ${ready ? "ok" : state.agy.found ? "warn" : "err"}`} /> {status}</div>
+        </div>
+      </header>
+      <button className="sb-cta" onClick={() => send({ type: "newSession" })} disabled={!state.agy.found}>
+        <Icon name="plus" /> {t("New session")}
+      </button>
+
       <Section title={t("Account & usage")} open={ui.usageOpen} onToggle={() => setUi({ ...ui, usageOpen: !ui.usageOpen })}
         action={<button className="lv-btn sb-icon" title={t("Refresh")} onClick={() => send({ type: "refresh" })}>
           <Icon name="refresh" spin={state.loading} />
@@ -33,15 +47,12 @@ export function App() {
         <Account state={state} />
       </Section>
 
-      <Section title={t("Session manager")} open={ui.sessionsOpen} onToggle={() => setUi({ ...ui, sessionsOpen: !ui.sessionsOpen })}>
-        <button className="sb-new" onClick={() => send({ type: "newSession" })} disabled={!state.agy.found}>
-          <Icon name="plus" /> {t("New session")}
-        </button>
+      <Section title={t("Session manager")} count={state.sessions.length || undefined} open={ui.sessionsOpen} onToggle={() => setUi({ ...ui, sessionsOpen: !ui.sessionsOpen })}>
         <SessionList state={state} ui={ui} setUi={setUi} />
       </Section>
 
       {state.agy.found && (
-        <Section title={t("MCP, plugins & schedules")} open={!!ui.toolsOpen} onToggle={() => setUi({ ...ui, toolsOpen: !ui.toolsOpen })}>
+        <Section title={t("MCP, plugins & schedules")} count={state.tools ? (state.tools.mcp.filter((s) => !s.disabled).length + state.tools.plugins.filter((p) => p.enabled).length) || undefined : undefined} open={!!ui.toolsOpen} onToggle={() => setUi({ ...ui, toolsOpen: !ui.toolsOpen })}>
           <Tools tools={state.tools} />
         </Section>
       )}
@@ -69,7 +80,10 @@ function Tools({ tools }: { tools?: ToolsState }) {
   if (!tools) return <div className="lv-muted sb-tools-empty"><span className="lv-dot run" /> {t("Loading…")}</div>;
   const busy = tools.busy;
   return (
-    <div className="sb-tools">
+    <div className="sb-toolbox">
+      <button className="lv-btn secondary sb-catalog-btn" onClick={() => send({ type: "openCatalog" })}>
+        <Icon name="star" size={12} /> {t("Discover plugins & MCP servers")}
+      </button>
       <div className="sb-tools-head">
         <span><Icon name="plug" size={12} /> {t("MCP servers")}</span>
         <button className="lv-btn sb-icon" title={t("Add MCP server")} onClick={() => send({ type: "mcpAdd" })}><Icon name="plus" /></button>
@@ -122,12 +136,13 @@ function Tools({ tools }: { tools?: ToolsState }) {
   );
 }
 
-function Section(props: { title: string; open: boolean; onToggle: () => void; action?: React.ReactNode; children: React.ReactNode }) {
+function Section(props: { title: string; open: boolean; onToggle: () => void; count?: number; action?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="sb-section">
+    <section className={`sb-section ${props.open ? "open" : ""}`}>
       <header className="sb-section-head">
         <button className="sb-section-toggle" onClick={props.onToggle} aria-expanded={props.open}>
-          <Icon name={props.open ? "chev-down" : "chev-right"} /> <span>{props.title}</span>
+          <span className="sb-chev"><Icon name="chev-right" /></span> <span>{props.title}</span>
+          {props.count !== undefined && <span className="sb-count">{props.count}</span>}
         </button>
         {props.action}
       </header>
@@ -140,8 +155,7 @@ function Account({ state }: { state: SidebarState }) {
   if (state.setup.step !== "ready") return <Setup state={state} />;
   return (
     <div className="sb-account">
-      <div className="sb-kv"><span className="lv-muted">agy</span><span>{state.agy.version}</span></div>
-      {state.tier && <div className="sb-kv"><span className="lv-muted">{t("Plan")}</span><span>{state.tier}</span></div>}
+
       {state.usage?.map((g) => <UsageGroupView key={g.name} group={g} />)}
       {state.usageError && (
         <div className="sb-card warn sb-small">
@@ -162,7 +176,7 @@ function Setup({ state }: { state: SidebarState }) {
   );
   return (
     <div className="sb-card sb-setup">
-      <div className="sb-card-title"><Icon name="feather" /> {t("Set up Levity")}</div>
+      <div className="sb-card-title"><img className="sb-logo-sm" src={logo} alt="" /> {t("Set up Levity")}</div>
       <ol className="sb-steps">
         <li className={installDone ? "done" : "active"}>
           <div className="sb-step-head">
@@ -264,13 +278,13 @@ function SessionList({ state, ui, setUi }: { state: SidebarState; ui: UiState; s
       <div className="sb-tools">
         <div className="sb-seg" role="tablist">
           <button role="tab" aria-selected={ui.scope === "workspace"} className={ui.scope === "workspace" ? "on" : ""} onClick={() => setUi({ ...ui, scope: "workspace" })}>
-            <Icon name="folder" /> {t("This workspace")}
+            <Icon name="folder" /> <span className="sb-seg-label">{t("This workspace")}</span>
           </button>
           <button role="tab" aria-selected={ui.scope === "all"} className={ui.scope === "all" ? "on" : ""} onClick={() => setUi({ ...ui, scope: "all" })}>
             <Icon name="globe" /> {t("All")}
           </button>
         </div>
-        <span className="sb-active"><Icon name="bolt" /> {t("Active")} · {activeCount}</span>
+        <span className="sb-active" title={`${t("Active")}: ${activeCount}`}><Icon name="bolt" /> {activeCount}</span>
         <button className="lv-btn sb-icon" title={t("Search sessions")} onClick={() => { setSearching(!searching); if (searching) setUi({ ...ui, query: "" }); }}>
           <Icon name="search" />
         </button>

@@ -214,6 +214,7 @@ export type HostToChat =
   | { type: "controlPrompt"; text: string } // von Levity selbst an den Hauptagenten gesendet
   | { type: "editorContext"; ctx: EditorContext | null }
   | { type: "quota"; groups: UsageGroup[] }
+  | { type: "quotaCard"; groups?: UsageGroup[]; error?: string } // Antwort auf /usage
   | { type: "changes"; set: ChangeSet }
   | { type: "changesUndone"; setId: string; paths: string[] }
   | { type: "prompts"; list: SavedPrompt[] }
@@ -266,7 +267,7 @@ export type ChatToHost =
   | { type: "runCommand"; command: LevityCommandId };
 
 /** Befehle, die das Slash-Menü im Host auslösen darf. */
-export type LevityCommandId = "levity.newSession" | "levity.manageMcp" | "levity.whatsNew" | "levity.login" | "levity.refresh" | "levity.openSettings" | "levity.showUsage";
+export type LevityCommandId = "levity.newSession" | "levity.manageMcp" | "levity.openCatalog" | "levity.whatsNew" | "levity.login" | "levity.refresh" | "levity.openSettings" | "levity.showUsage";
 
 // ---------- Sidebar-Webview ----------
 
@@ -323,6 +324,52 @@ export interface ScheduleInfo {
   reuse: boolean;
   path: string;
 }
+/** Eintrag aus einem Plugin-Katalog (marketplace.json). */
+export interface CatalogPlugin {
+  name: string;
+  marketplace: string;
+  official: boolean;
+  displayName: string;
+  description: string;
+  version?: string;
+  author?: string;
+  categories: string[];
+  keywords: string[];
+  homepage?: string;
+  logo?: string;
+  prompts: string[];
+  hasMcp: boolean;
+  recommended: boolean;
+}
+
+/** Empfohlener MCP-Server (feste Liste in src/agy/catalog.ts). */
+export interface CatalogMcp {
+  name: string;
+  title: string;
+  description: string;
+  command?: string[]; // stdio
+  url?: string; // http
+  requires?: string;
+  needsWorkspace?: boolean;
+  homepage?: string;
+}
+
+export type HostToCatalog =
+  | { type: "init"; locale: string; tab?: CatalogTab }
+  | { type: "catalog"; plugins: CatalogPlugin[]; mcp: CatalogMcp[]; errors: string[]; loading: boolean }
+  | { type: "installed"; plugins: string[]; mcp: string[]; busy?: string }
+  | ThemeMessage;
+
+export type CatalogTab = "plugins" | "mcp";
+
+export type CatalogToHost =
+  | { type: "ready" }
+  | { type: "reload" }
+  | { type: "installPlugin"; name: string; marketplace: string }
+  | { type: "addMcp"; name: string }
+  | { type: "openLink"; href: string }
+  | { type: "openSidebar" };
+
 export interface ToolsState {
   mcp: McpServerInfo[];
   plugins: PluginInfo[];
@@ -363,6 +410,7 @@ export type SidebarToHost =
   | { type: "sponsor" }
   | { type: "mcpToggle"; name: string; enable: boolean }
   | { type: "mcpAdd" }
+  | { type: "openCatalog"; tab?: CatalogTab }
   | { type: "mcpRemove"; name: string }
   | { type: "pluginToggle"; name: string; enable: boolean }
   | { type: "pluginInstall" }

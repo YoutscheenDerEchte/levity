@@ -24,6 +24,8 @@ Levity makes it visible:
 ## Everything else
 
 - **Sidebar**: account and live quota (5-hour and weekly), searchable session list, MCP servers, plugins and schedules.
+- **Plugins & MCP servers**: browse agy's official and partner plugin catalogs (search, categories, recommendations
+  for developers) and a curated list of proven MCP servers – install with one click (`/plugins`).
 - **Chat in an editor tab**: Markdown, thinking, tool calls, permission cards, plans, diffs in VS Code's diff view.
 - **Composer**: model, mode and thinking level; `@` files; the active file, selection and problems as context chips;
   paste or drop images; queued messages shown while agy works.
@@ -61,6 +63,8 @@ Levity only **reads** this folder; it never writes to it.
 ## Privacy
 
 - **No telemetry.** Levity collects no usage data and contacts no server of its own.
+- The only network access by Levity itself: when you open **Plugins & MCP servers**, it downloads agy's public
+  plugin catalogs from `www.gstatic.com` (the same files `agy plugin install` uses). Nothing is sent along.
 - Your prompts go only to agy, which talks to Google's services under your account.
 - Settings and saved prompts stay in VS Code's local storage.
 

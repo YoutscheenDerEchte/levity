@@ -33,7 +33,7 @@ export const LEVITY_COMMANDS: Omit<SlashItem, "key" | "group">[] = [
   { name: "stop", description: "Stop the current answer" },
   { name: "usage", description: "Show account and usage" },
   { name: "mcp", description: "Manage MCP servers and plugins" },
-
+  { name: "plugins", description: "Browse recommended plugins and MCP servers" },
   { name: "login", description: "Sign in to agy" },
   { name: "settings", description: "Open the Levity settings" },
   { name: "whatsnew", description: "What's new in Levity" },

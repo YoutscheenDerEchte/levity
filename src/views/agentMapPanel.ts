@@ -20,7 +20,7 @@ export class AgentMapPanel {
       retainContextWhenHidden: true,
       localResourceRoots: [vscode.Uri.joinPath(extensionUri, "dist", "webview")],
     });
-    this.panel.iconPath = vscode.Uri.joinPath(extensionUri, "media", "levity.svg");
+    this.panel.iconPath = vscode.Uri.joinPath(extensionUri, "media", "icon.png");
     this.panel.webview.html = webviewHtml(this.panel.webview, extensionUri, "agents", "Levity – Agents");
     this.panel.webview.onDidReceiveMessage((m: AgentMapToHost) => this.onMessage(m));
     this.panel.onDidDispose(() => this.onDispose());

@@ -8,8 +8,10 @@ import type { ChatToHost, HostToChat, Mention } from "../../src/shared/protocol"
 import { onHostMessage, post } from "../shared/vscode";
 import { formatReset, setLocale, t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
+import logo from "../shared/logo.png?inline";
 import { initialState, reducer, type QueuedPrompt } from "./state";
 import { ChangesCard } from "./ChangesCard";
+import { QuotaCard } from "./QuotaCard";
 import { checkModelQuota, isQuotaError, resetTime, type QuotaCheck } from "../../src/shared/quota";
 import { Markdown } from "./Markdown";
 import { PermissionCard, PlanBlock, ThoughtBlock, ToolBlock, Working, Bullet } from "./Blocks";
@@ -120,10 +122,11 @@ export function App() {
       case "agents": send({ type: "openAgentMap" }); return true;
       case "prompts": setOpenPrompts((n) => n + 1); return true;
       case "save": if (!arg.trim()) return fail(t("Write the text after /save.")); send({ type: "savePrompt", text: arg }); return true;
-      case "queue": dispatch({ type: "clearQueue" }); return true;
-      case "stop": if (state.busy) send({ type: "cancel" }); return true;
-      case "usage": send({ type: "runCommand", command: "levity.showUsage" }); return true;
+      case "queue": if (!state.queue.length) return fail(t("The queue is empty.")); dispatch({ type: "clearQueue" }); return true;
+      case "stop": if (!state.busy) return fail(t("No answer is running right now.")); send({ type: "cancel" }); return true;
+      case "usage": dispatch({ type: "quotaLoading" }); send({ type: "runCommand", command: "levity.showUsage" }); return true;
       case "mcp": send({ type: "runCommand", command: "levity.manageMcp" }); return true;
+      case "plugins": send({ type: "runCommand", command: "levity.openCatalog" }); return true;
       case "login": send({ type: "runCommand", command: "levity.login" }); return true;
       case "settings": send({ type: "runCommand", command: "levity.openSettings" }); return true;
       case "whatsnew": send({ type: "runCommand", command: "levity.whatsNew" }); return true;
@@ -169,7 +172,7 @@ export function App() {
         <div className="chat-inner">
           {empty && !state.replaying && (
             <div className="hero">
-              <div className="hero-mark"><Icon name="feather" size={34} /></div>
+              <img className="hero-mark" src={logo} alt="" />
               <h1>{t("What should we build?")}</h1>
               <p className="lv-muted">{t("Levity talks to the Antigravity CLI (agy). Files, commands and diffs show up right here.")}</p>
               {starting && <p className="hero-status"><span className="lv-dot run" /> {t("Starting session…")}</p>}
@@ -246,6 +249,8 @@ export function App() {
                 );
               case "changes":
                 return <ChangesCard key={it.id} set={it.set} undone={it.undone} />;
+              case "quota":
+                return <QuotaCard key={it.id} groups={it.groups} error={it.error} loading={it.loading} />;
               case "usage":
                 return (
                   <div key={it.id} className="usage-line" title={`${t("Input")}: ${(it.usage.inputTokens ?? 0).toLocaleString()} · ${t("Output")}: ${(it.usage.outputTokens ?? 0).toLocaleString()} · ${t("Cache")}: ${(it.usage.cachedReadTokens ?? 0).toLocaleString()}${it.usage.thoughtTokens ? ` · ${t("Thinking")}: ${it.usage.thoughtTokens.toLocaleString()}` : ""}`}>

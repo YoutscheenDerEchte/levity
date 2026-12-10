@@ -5,6 +5,7 @@ import { locateAgy, versionAtLeast, type AgyLocation } from "../agy/locator";
 import { fetchUsage } from "../agy/usage";
 import { ChatPanel, type ChatPanelHost } from "../views/chatPanel";
 import { DiffContentProvider } from "../editor/diff";
+import type { CatalogPlugin, CatalogTab, HostToCatalog } from "../shared/protocol";
 import type { AgentNode, AgyStatus, ConfigOption, EditorContext, Mention, PromptExtras, SavedPrompt, SessionListItem, SidebarState, SubagentModel, ToolsState, UsageGroup } from "../shared/protocol";
 import { accentColors } from "../shared/theme";
 import { mcpAddArgs, readMcpServers, readPlugins, readSchedules, runAgy } from "../agy/tools";
@@ -17,6 +18,8 @@ import { BrainReader } from "../agents/brain";
 import { AgentDefinitions } from "../agents/definitions";
 import { AgentWatcher } from "../agents/watcher";
 import { AgentMapPanel } from "../views/agentMapPanel";
+import { CatalogPanel } from "../views/catalogPanel";
+import { RECOMMENDED_MCP, fetchPluginCatalog, mcpCatalogArgs, pluginInstallArgs } from "../agy/catalog";
 
 const TITLES_KEY = "levity.customTitles";
 const PROMPTS_KEY = "levity.savedPrompts";
@@ -78,6 +81,7 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
       const theme = { type: "theme" as const, ...this.accent() };
       for (const p of this.panels) p.post(theme);
       for (const m of this.agentMaps.values()) m.post(theme);
+      this.catalogPanel?.post(theme);
       this.themeListeners.forEach((fn) => fn());
     }));
   }
@@ -87,6 +91,13 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
 
   editorContext(): EditorContext | null { return this.editorCtx.current; }
   quotaGroups(): UsageGroup[] | undefined { return this.usage; }
+
+  /** Für /usage: Kontingent frisch abfragen. */
+  async loadUsage(): Promise<{ groups?: UsageGroup[]; error?: string }> {
+    await this.refreshUsage();
+    if (!this.agy) return { error: vscode.l10n.t("agy was not found.") };
+    return { groups: this.usage, error: this.usageError };
+  }
 
   accent(): { brand: string; brand2: string } {
     return accentColors(vscode.workspace.getConfiguration("levity").get<string>("accent"));
@@ -182,6 +193,94 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
     });
     const args = target ? mcpAddArgs(name, target) : undefined;
     if (args) await this.toolCommand(name, args);
+  }
+
+  // ---------------- Katalog (empfohlene/verfügbare Plugins und MCP-Server) ----------------
+
+  private catalogPanel?: CatalogPanel;
+  private catalogData: { plugins: CatalogPlugin[]; errors: string[]; loading: boolean } = { plugins: [], errors: [], loading: false };
+
+  openCatalog(tab?: CatalogTab): void {
+    if (this.catalogPanel) { this.catalogPanel.reveal(tab); return; }
+    const sub = this.onDidChange(() => this.catalogPanel?.post(this.catalogInstalled()));
+    this.catalogPanel = new CatalogPanel(this.context.extensionUri, {
+      loadCatalog: (force) => this.loadCatalog(force),
+      installPlugin: (name, marketplace) => this.installCatalogPlugin(name, marketplace),
+      addCatalogMcp: (name) => this.addCatalogMcp(name),
+      catalogSnapshot: () => [{ type: "theme", ...this.accent() }, this.catalogMessage(), this.catalogInstalled()],
+    }, tab, () => { sub.dispose(); this.catalogPanel = undefined; });
+    if (!this.tools) void this.refreshTools();
+  }
+
+  private catalogMessage(): HostToCatalog {
+    return { type: "catalog", plugins: this.catalogData.plugins, mcp: RECOMMENDED_MCP, errors: this.catalogData.errors, loading: this.catalogData.loading };
+  }
+
+  private catalogInstalled(): HostToCatalog {
+    return { type: "installed", plugins: (this.tools?.plugins ?? []).map((p) => p.name), mcp: (this.tools?.mcp ?? []).map((s) => s.name), busy: this.tools?.busy };
+  }
+
+  private async loadCatalog(force: boolean): Promise<void> {
+    if (!force && this.catalogData.plugins.length) { this.catalogPanel?.post(this.catalogMessage()); return; }
+    this.catalogData = { ...this.catalogData, loading: true };
+    this.catalogPanel?.post(this.catalogMessage());
+    const res = await fetchPluginCatalog(force);
+    this.catalogData = { plugins: res.plugins.length ? res.plugins : this.catalogData.plugins, errors: res.errors, loading: false };
+    for (const e of res.errors) this.output.warn(`Plugin catalog: ${e}`);
+    this.catalogPanel?.post(this.catalogMessage());
+  }
+
+  private async installCatalogPlugin(name: string, marketplace: string): Promise<void> {
+    const hit = this.catalogData.plugins.find((p) => p.name === name && p.marketplace === marketplace);
+    if (!hit) return;
+    await this.toolCommand(name, pluginInstallArgs(hit));
+  }
+
+  private async addCatalogMcp(name: string): Promise<void> {
+    const m = RECOMMENDED_MCP.find((x) => x.name === name);
+    if (!m) return;
+    if (this.tools?.mcp.some((s) => s.name === name)) {
+      void vscode.window.showInformationMessage(vscode.l10n.t("An MCP server named \"{0}\" already exists.", name));
+      return;
+    }
+    const args = mcpCatalogArgs(m, this.workspaceCwd);
+    if (!args) { void vscode.window.showWarningMessage(vscode.l10n.t("Open a folder first – this server works inside the workspace folder.")); return; }
+    const ok = vscode.l10n.t("Add");
+    const detail = `agy ${args.join(" ")}${m.requires ? `\n\n${vscode.l10n.t("Requires {0}.", m.requires)}` : ""}`;
+    if (await vscode.window.showInformationMessage(vscode.l10n.t("Add the MCP server \"{0}\"?", m.title), { modal: true, detail }, ok) !== ok) return;
+    await this.toolCommand(name, args);
+  }
+
+  /** Für /mcp und den Befehl „MCP-Server verwalten“: Auswahlmenü statt nur Seitenleiste. */
+  async mcpPick(): Promise<void> {
+    await this.refreshTools();
+    const servers = this.tools?.mcp ?? [];
+    type Pick = vscode.QuickPickItem & { action: "add" | "sidebar" | "server" | "catalog"; name?: string; disabled?: boolean };
+    const items: Pick[] = [
+      ...servers.map<Pick>((s) => ({
+        label: `$(${s.disabled ? "circle-slash" : "pass-filled"}) ${s.name}`,
+        description: s.disabled ? vscode.l10n.t("disabled") : vscode.l10n.t("enabled"),
+        detail: `${s.type} · ${s.target}`,
+        action: "server", name: s.name, disabled: s.disabled,
+      })),
+      { label: "", kind: vscode.QuickPickItemKind.Separator, action: "sidebar" },
+      { label: `$(star-full) ${vscode.l10n.t("Recommended MCP servers & plugins…")}`, action: "catalog" },
+      { label: `$(add) ${vscode.l10n.t("Add MCP server…")}`, action: "add" },
+      { label: `$(layout-sidebar-left) ${vscode.l10n.t("Plugins & schedules in the sidebar")}`, action: "sidebar" },
+    ];
+    const pick = await vscode.window.showQuickPick(items, {
+      title: vscode.l10n.t("MCP servers"),
+      placeHolder: servers.length ? vscode.l10n.t("Choose a server to enable, disable or remove") : vscode.l10n.t("No MCP servers configured yet"),
+    });
+    if (!pick) return;
+    if (pick.action === "add") return this.mcpAdd();
+    if (pick.action === "catalog") return this.openCatalog("mcp");
+    if (pick.action === "sidebar") { await vscode.commands.executeCommand("levity.sidebar.focus"); return; }
+    const toggle = pick.disabled ? vscode.l10n.t("Enable") : vscode.l10n.t("Disable");
+    const remove = vscode.l10n.t("Remove");
+    const what = await vscode.window.showQuickPick([toggle, remove], { title: pick.name });
+    if (what === toggle) await this.mcpToggle(pick.name!, !!pick.disabled);
+    else if (what === remove) await this.mcpRemove(pick.name!);
   }
 
   async mcpRemove(name: string): Promise<void> {

@@ -63,6 +63,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       case "sponsor": await vscode.env.openExternal(vscode.Uri.parse(SPONSOR_URL)); break;
       case "mcpToggle": await this.manager.mcpToggle(m.name, m.enable); break;
       case "mcpAdd": await this.manager.mcpAdd(); break;
+      case "openCatalog": this.manager.openCatalog(m.tab); break;
       case "mcpRemove": await this.manager.mcpRemove(m.name); break;
       case "pluginToggle": await this.manager.pluginToggle(m.name, m.enable); break;
       case "pluginInstall": await this.manager.pluginInstall(); break;
