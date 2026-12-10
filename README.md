@@ -109,7 +109,7 @@ npm run check:brain      # after an agy update: does agy's brain folder still lo
 |---|---|---|
 | `levity.agyPath` | – | Path to `agy`, if it is not found automatically |
 | `levity.defaultModel` / `levity.defaultMode` | – / `default` | Model and mode for new sessions |
-| `levity.openDiffOnEdit` | `false` | Also open an editor tab with Accept / Reject when agy asks to change a file |
+| `levity.openDiffOnEdit` | `false` | Also open whole-file diffs in editor tabs: Accept / Reject when agy asks to change a file, Undo after files agy changed without asking |
 | `levity.notifications` | `true` | Notify when a longer answer finishes or agy needs permission while VS Code is in the background |
 | `levity.accent` | `feather` | Accent colour: feather, ocean, forest, sunset, mono |
 

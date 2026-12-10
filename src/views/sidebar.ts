@@ -51,7 +51,13 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       case "renameSession": await this.manager.renameSession(m.sessionId, m.title); break;
       case "deleteSession": await this.manager.deleteSession(m.sessionId, m.title); break;
       case "refresh": await this.manager.refreshAll(); break;
-      case "login": await this.manager.login(); break;
+      case "login": await this.manager.login(m.methodId); break;
+      case "cancelLogin": this.manager.cancelLogin(); break;
+      case "loginTerminal": await this.manager.loginInTerminal(); break;
+      case "logout": await this.manager.logout(m.switchAccount); break;
+      case "openUrl": if (/^https:\/\//.test(m.url)) await vscode.env.openExternal(vscode.Uri.parse(m.url)); break;
+      case "cancelSetupJob": this.manager.cancelSetupJob(); break;
+      case "installTerminal": await this.manager.installInTerminal(); break;
       case "openSettings": await vscode.commands.executeCommand("workbench.action.openSettings", "levity"); break;
       case "installHelp": await vscode.env.openExternal(vscode.Uri.parse(INSTALL_HELP_URL)); break;
       case "runInstall": await this.manager.runInstall(); break;

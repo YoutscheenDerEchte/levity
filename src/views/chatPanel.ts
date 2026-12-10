@@ -4,9 +4,9 @@ import type { ChatToHost, ConfigOption, EditorContext, HostToChat, Mention, Perm
 import { commandLogMarkdown, recordCommand, type CommandEntry } from "../shared/commandLog";
 import { isSubagentModel } from "../shared/restart";
 import { webviewHtml } from "./webviewHtml";
-import { baseName, parseFileLink, pathKey } from "../util/paths";
+import { baseName, normalizeAgyPath, parseFileLink, pathKey } from "../util/paths";
 import type { DiffContentProvider } from "../editor/diff";
-import { ChangeTracker, readSnapshot, restoreFile, type RecordedChange } from "../editor/changes";
+import { ChangeTracker, canonicalPath, readSnapshot, restoreFile, type RecordedChange } from "../editor/changes";
 
 const FILE_EXCLUDES = "**/{node_modules,.git,dist,out,build,.next,.venv,__pycache__}/**";
 
@@ -78,6 +78,7 @@ export class ChatPanel {
   private readonly disposables: vscode.Disposable[] = [];
   private readonly changes = new ChangeTracker();
   private changeSets = new Map<string, Map<string, RecordedChange>>();
+  private proposedFiles = new Set<string>(); // in dieser Antwort schon als Vorschlag im Editor gezeigt
   private readonly commands = new Map<string, CommandEntry>();
 
   constructor(
@@ -127,6 +128,7 @@ export class ChatPanel {
   /** Antwort beginnt: Änderungsverfolgung frisch starten. */
   beginTurn(): void {
     this.changes.finish(() => ""); // Reste verwerfen
+    this.proposedFiles.clear();
   }
 
   /** Antwort endet: geänderte Dateien als Karte zeigen. */
@@ -135,6 +137,18 @@ export class ChatPanel {
     if (!res) return;
     this.changeSets.set(res.set.id, res.records);
     this.post({ type: "changes", set: res.set });
+    if (vscode.workspace.getConfiguration("levity").get<boolean>("openDiffOnEdit", false)) void this.openAppliedDiffs(res.set.id);
+  }
+
+  /** Einstellung „openDiffOnEdit“: ohne Rückfrage geschriebene Dateien nebeneinander zeigen, mit „Rückgängig“. */
+  private async openAppliedDiffs(setId: string): Promise<void> {
+    const recs = [...(this.changeSets.get(setId)?.values() ?? [])]
+      .filter((r) => r.before !== undefined && r.after !== undefined && r.after !== null && !this.proposedFiles.has(pathKey(r.file)))
+      .slice(0, 5); // bei vielen Dateien reicht die Karte im Chat
+    for (const r of recs) {
+      await this.host.diff.showApplied(r.file, r.before as string | null, r.after as string, this.panel.viewColumn,
+        () => this.undoChanges(setId, [r.file]));
+    }
   }
 
   private async showChange(setId: string, file: string): Promise<void> {
@@ -143,12 +157,12 @@ export class ChatPanel {
     await this.host.diff.show(rec.file, rec.before ?? null, rec.after ?? "");
   }
 
-  private async undoChanges(setId: string, paths?: string[]): Promise<void> {
+  private async undoChanges(setId: string, paths?: string[]): Promise<boolean> {
     const set = this.changeSets.get(setId);
-    if (!set) return;
+    if (!set) return false;
     const keys = paths ? paths.map(pathKey) : [...set.keys()];
     const recs = keys.map((k) => set.get(k)).filter((r): r is RecordedChange => !!r && r.before !== undefined);
-    if (!recs.length) return;
+    if (!recs.length) return false;
     // Seitdem erneut geändert? Dann ausdrücklich warnen.
     const changedSince = recs.filter((r) => readSnapshot(r.file) !== r.after).map((r) => baseName(r.file));
     const ok = vscode.l10n.t("Undo");
@@ -161,7 +175,7 @@ export class ChatPanel {
         ? vscode.l10n.t("Undo the changes to {0}?", baseName(recs[0].file))
         : vscode.l10n.t("Undo the changes to {0} files?", recs.length),
       { modal: true, detail }, ok);
-    if (answer !== ok) return;
+    if (answer !== ok) return false;
     const done: string[] = [];
     for (const r of recs) {
       try {
@@ -172,6 +186,7 @@ export class ChatPanel {
       }
     }
     if (done.length) this.post({ type: "changesUndone", setId, paths: done });
+    return done.length === recs.length;
   }
 
   /** Vom Agenten angefragte Erlaubnis → Karte im Chat, Antwort abwarten. */
@@ -184,6 +199,7 @@ export class ChatPanel {
     // Wie in Claude Code: Änderungen gleich nebeneinander zeigen, Entscheidung auch direkt im Editor
     const diffs = (toolCall.content ?? []).filter((c) => c.type === "diff") as { path: string; oldText?: string | null; newText: string }[];
     if (diffs.length && vscode.workspace.getConfiguration("levity").get<boolean>("openDiffOnEdit", false)) {
+      for (const d of diffs) this.proposedFiles.add(pathKey(canonicalPath(normalizeAgyPath(d.path))));
       void this.host.diff.propose(this.proposalKey(requestId), diffs, this.panel.viewColumn, (accept) => {
         const allow = options.find((o) => o.kind === "allow_once") ?? options.find((o) => o.kind.startsWith("allow"));
         const reject = options.find((o) => o.kind === "reject_once") ?? options.find((o) => !o.kind.startsWith("allow"));

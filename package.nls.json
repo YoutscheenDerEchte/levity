@@ -13,9 +13,9 @@
   "wt.title": "Get started with Levity",
   "wt.desc": "Set up the Antigravity CLI (agy) and start your first agent session.",
   "wt.install.title": "Install the Antigravity CLI",
-  "wt.install.desc": "Levity talks to `agy`, Google's Antigravity CLI. Levity runs the official install script in a terminal and notices on its own when agy is ready.\n[Install agy](command:levity.installAgy)\nBehind a company proxy? Set `HTTPS_PROXY`. Some company firewalls block downloading `.exe` files – then ask your IT to allow the download.",
+  "wt.install.desc": "Levity talks to `agy`, Google's Antigravity CLI. Levity downloads and installs it with Google's official script in the background and shows the progress in the sidebar.\n[Install agy](command:levity.installAgy)\nBehind a company proxy? Set `HTTPS_PROXY`. Some company firewalls block downloading `.exe` files – then ask your IT to allow the download.",
   "wt.signin.title": "Sign in",
-  "wt.signin.desc": "agy needs your Google account. The sign-in opens in a terminal and your browser; Levity continues automatically afterwards.\n[Sign in](command:levity.login)",
+  "wt.signin.desc": "agy needs your Google account. Your browser opens for the sign-in; Levity continues automatically afterwards.\n[Sign in](command:levity.login)",
   "wt.session.title": "Start your first session",
   "wt.session.desc": "The chat opens as an editor tab. Subagents show up as live cards – hover them to see their definition and model.\n[New session](command:levity.newSession)",
   "cmd.forkSession": "Branch Session",
@@ -27,7 +27,7 @@
   "cmd.reportIssue": "Report a Problem",
   "cmd.acceptProposal": "Accept Change",
   "cmd.rejectProposal": "Reject Change",
-  "cfg.openDiffOnEdit": "When agy asks to change a file, additionally open the whole file side by side in an editor tab, with **Accept** and **Reject** in the editor title. (The chat always shows the change side by side.)",
+  "cfg.openDiffOnEdit": "Open agy's file changes as whole files side by side in editor tabs: when agy asks to change a file (with **Accept** / **Reject** in the editor title), and after each answer for files agy changed without asking (with **Undo**). The chat always shows changes side by side.",
   "cmd.whatsNew": "What's New",
   "cfg.notifications": "Show a notification when agy finishes a longer answer or asks for permission while VS Code is in the background.",
   "cfg.accent": "Accent colour of the Levity views.",
@@ -35,5 +35,8 @@
   "cfg.accent.ocean": "Blue",
   "cfg.accent.forest": "Green",
   "cfg.accent.sunset": "Orange and red",
-  "cfg.accent.mono": "Grey"
+  "cfg.accent.mono": "Grey",
+  "cmd.logout": "Sign out of agy",
+  "cmd.switchAccount": "Switch agy account",
+  "cmd.undoAppliedChange": "Undo Change"
 }

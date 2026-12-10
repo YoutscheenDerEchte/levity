@@ -8,6 +8,8 @@ import { reconstruct, type Edit } from "./fullDiff";
 export const DIFF_SCHEME = "levity-diff";
 /** Rechte Seite eines Vorschlags, über den noch entschieden wird (Knöpfe in der Titelleiste). */
 export const PROPOSED_SCHEME = "levity-proposed";
+/** Rechte Seite einer schon geschriebenen Änderung (Knopf „Rückgängig“ in der Titelleiste). */
+export const APPLIED_SCHEME = "levity-applied";
 
 interface Proposal { key: string; decide: (accept: boolean) => void }
 
@@ -15,6 +17,7 @@ export class DiffContentProvider implements vscode.TextDocumentContentProvider {
   private contents = new Map<string, string>();
   private counter = 0;
   private proposals = new Map<string, Proposal>(); // rechte URI → Vorschlag
+  private applied = new Map<string, () => Promise<boolean>>(); // rechte URI → Rückgängig
 
   provideTextDocumentContent(uri: vscode.Uri): string {
     return this.contents.get(uri.query) ?? "";
@@ -65,6 +68,31 @@ export class DiffContentProvider implements vscode.TextDocumentContentProvider {
       await vscode.commands.executeCommand("vscode.diff", this.put(before, name), right,
         vscode.l10n.t("{0} – agy's proposed change", name), { preview: false, viewColumn });
     }
+  }
+
+  /**
+   * Nach einer Antwort: geschriebene Änderung als ganze Datei vorher/nachher zeigen,
+   * mit „Rückgängig“ in der Titelleiste. `undo` liefert true, wenn die Datei zurückgesetzt wurde.
+   */
+  async showApplied(file: string, before: string | null, after: string, viewColumn: vscode.ViewColumn | undefined, undo: () => Promise<boolean>): Promise<void> {
+    const name = baseName(file);
+    const right = this.put(after, name, APPLIED_SCHEME);
+    this.applied.set(right.toString(), undo);
+    await vscode.commands.executeCommand("vscode.diff", this.put(before ?? "", name), right,
+      vscode.l10n.t("{0} – changed by agy", name), { preview: false, preserveFocus: true, viewColumn });
+  }
+
+  /** Knopf „Rückgängig“: Datei zurücksetzen und den Vergleich schließen. */
+  async undoApplied(uri: vscode.Uri | undefined): Promise<void> {
+    const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+    const target = uri?.scheme === APPLIED_SCHEME ? uri
+      : input instanceof vscode.TabInputTextDiff && input.modified.scheme === APPLIED_SCHEME ? input.modified : undefined;
+    const undo = target && this.applied.get(target.toString());
+    if (!undo || !(await undo())) return;
+    this.applied.delete(target.toString());
+    const tabs = vscode.window.tabGroups.all.flatMap((g) => g.tabs)
+      .filter((t) => t.input instanceof vscode.TabInputTextDiff && t.input.modified.toString() === target.toString());
+    if (tabs.length) void vscode.window.tabGroups.close(tabs, true);
   }
 
   /** Knopf in der Titelleiste (oder Befehl): Entscheidung an den Chat weitergeben. */

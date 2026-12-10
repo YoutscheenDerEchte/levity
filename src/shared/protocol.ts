@@ -309,7 +309,33 @@ export interface SetupInfo {
   minVersion: string;
   outdatedVersion?: string; // gefundene, zu alte Version
   loginError?: string; // Fehlertext, an dem die fehlende Anmeldung erkannt wurde
-  waiting?: "install" | "update" | "login"; // Levity wartet auf das Ende des Terminal-Schritts
+  waiting?: "install" | "update" | "login"; // Levity wartet auf das Ende eines Terminal-Schritts (Ausweichweg)
+  /** Läuft gerade eine Installation/Aktualisierung im Hintergrund? */
+  job?: SetupJobState;
+  /** Anmeldewege, die agy anbietet (aus ACP `initialize`). */
+  authMethods?: AuthMethodInfo[];
+  /** Läuft gerade eine Anmeldung (Methoden-ID)? */
+  signingIn?: string;
+  /** Anmelde-Link, falls agy den Browser nicht selbst öffnen konnte. */
+  authUrl?: string;
+}
+
+export interface AuthMethodInfo { id: string; name: string; description?: string }
+
+export interface SetupJobState {
+  kind: "install" | "update";
+  status?: string;
+  progress?: number; // 0–1, wenn bekannt
+  log: string[];
+  error?: string;
+  done?: boolean;
+}
+
+/** Angemeldetes Konto, so weit agy es verrät. */
+export interface AccountInfo {
+  signedIn: boolean;
+  method?: string; // Name des Anmeldewegs, z. B. "Log in with Google"
+  canLogout: boolean;
 }
 
 // ---------- Werkzeuge: MCP-Server, Plugins, Zeitpläne ----------
@@ -383,6 +409,7 @@ export interface ToolsState {
 export interface SidebarState {
   agy: AgyStatus;
   setup: SetupInfo;
+  account: AccountInfo;
   tier?: string;
   usage?: UsageGroup[];
   usageError?: string;
@@ -403,7 +430,13 @@ export type SidebarToHost =
   | { type: "renameSession"; sessionId: string; title: string }
   | { type: "deleteSession"; sessionId: string; title: string }
   | { type: "refresh" }
-  | { type: "login" }
+  | { type: "login"; methodId?: string }
+  | { type: "cancelLogin" }
+  | { type: "loginTerminal" }
+  | { type: "logout"; switchAccount?: boolean }
+  | { type: "openUrl"; url: string }
+  | { type: "cancelSetupJob" }
+  | { type: "installTerminal" }
   | { type: "openSettings" }
   | { type: "installHelp" }
   | { type: "runInstall" }

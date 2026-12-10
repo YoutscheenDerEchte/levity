@@ -6,6 +6,7 @@ import { fetchUsage } from "../agy/usage";
 import { ChatPanel, type ChatPanelHost } from "../views/chatPanel";
 import { DiffContentProvider } from "../editor/diff";
 import type { CatalogPlugin, CatalogTab, HostToCatalog } from "../shared/protocol";
+import type { AccountInfo, AuthMethodInfo, SetupJobState } from "../shared/protocol";
 import type { AgentNode, AgyStatus, ConfigOption, EditorContext, Mention, PromptExtras, SavedPrompt, SessionListItem, SidebarState, SubagentModel, ToolsState, UsageGroup } from "../shared/protocol";
 import { accentColors } from "../shared/theme";
 import { mcpAddArgs, readMcpServers, readPlugins, readSchedules, runAgy } from "../agy/tools";
@@ -13,6 +14,7 @@ import { EditorContextTracker } from "../editor/context";
 import { contextTextBlocks } from "../shared/contextText";
 import { buildRestartPrompt, canRestart, findReplacement, type PendingRestart } from "../shared/restart";
 import { installCommand, isAuthError, setupStep } from "../agy/setup";
+import { SetupJob, type SetupJobKind } from "../agy/installer";
 import { execFile } from "node:child_process";
 import { BrainReader } from "../agents/brain";
 import { AgentDefinitions } from "../agents/definitions";
@@ -22,6 +24,8 @@ import { CatalogPanel } from "../views/catalogPanel";
 import { RECOMMENDED_MCP, fetchPluginCatalog, mcpCatalogArgs, pluginInstallArgs } from "../agy/catalog";
 
 const TITLES_KEY = "levity.customTitles";
+const AUTH_METHOD_KEY = "levity.authMethod";
+const TIER_KEY = "levity.tier";
 const PROMPTS_KEY = "levity.savedPrompts";
 const NOTIFY_AFTER_MS = 15_000;
 import { pathKey } from "../util/paths";
@@ -47,6 +51,11 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
   private setupWaiting?: "install" | "update" | "login";
   private setupTimer?: NodeJS.Timeout;
   private setupTerminal?: vscode.Terminal;
+  private setupJob?: SetupJob;
+  private jobState?: SetupJobState;
+  private signingIn?: string;
+  private loginCancelled = false;
+  private authUrl?: string;
   private conn?: AcpConnection;
   private panels = new Set<ChatPanel>();
   private bySession = new Map<string, ChatPanel>();
@@ -73,6 +82,7 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
     private readonly output: vscode.LogOutputChannel,
   ) {
     this.usageTimer = setInterval(() => void this.refreshUsage(), USAGE_INTERVAL_MS);
+    this.tier = context.globalState.get<string>(TIER_KEY);
     context.subscriptions.push(vscode.window.onDidCloseTerminal((t) => {
       if (t !== this.setupTerminal) return;
       this.setupTerminal = undefined;
@@ -640,7 +650,7 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
     try {
       const conn = await this.connection();
       const res = await conn.request<any>("session/new", { cwd: this.workspaceCwd ?? process.cwd(), mcpServers: [] }, 60_000);
-      this.tier = res?._meta?.antigravity?.tier?.name ?? this.tier;
+      this.learnTier(res);
       let configOptions: ConfigOption[] = res?.configOptions ?? [];
       configOptions = await this.applyDefaults(res.sessionId, configOptions);
       const auto = await this.avoidEmptyModel(res.sessionId, configOptions);
@@ -867,6 +877,7 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
       this.needsLogin = false;
       this.loginError = undefined;
       for (const p of this.panels) p.post({ type: "quota", groups: this.usage });
+      void this.fetchTierQuietly();
     } catch (e) {
       this.usageError = errorText(e);
       this.noteAuthError(e);
@@ -889,20 +900,58 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
     void vscode.commands.executeCommand("setContext", "levity.signedIn", !!this.agy && !this.needsLogin && !!this.usage);
   }
 
-  /** Installiert agy im Terminal mit dem offiziellen Skript. */
-  async runInstall(): Promise<void> {
+  /** Installiert agy im Hintergrund mit dem offiziellen Skript; die Seitenleiste zeigt den Fortschritt. */
+  async runInstall(): Promise<void> { await this.runSetupJob("install"); }
+
+  /** Aktualisiert agy im Hintergrund (`agy update`). */
+  async runUpdate(): Promise<void> {
+    const loc = this.outdatedAgy ?? this.agy;
+    await this.runSetupJob(loc ? "update" : "install");
+  }
+
+  private async runSetupJob(kind: SetupJobKind): Promise<void> {
+    if (this.setupJob) return;
+    void vscode.commands.executeCommand("levity.sidebar.focus");
+    const agyPath = (this.outdatedAgy ?? this.agy)?.path;
+    // Unter Windows ist eine laufende agy.exe gesperrt – vor dem Aktualisieren beenden
+    if (kind === "update") { this.conn?.dispose(); this.conn = undefined; }
+    const job = new SetupJob(kind, agyPath, (u) => {
+      this.jobState = { kind, ...u };
+      this.changed.fire();
+    });
+    this.setupJob = job;
+    this.jobState = { kind, log: [] };
+    this.changed.fire();
+    try {
+      await job.run();
+      this.output.info(`agy ${kind} finished`);
+      await this.resolveAgy(true);
+      if (!this.agy) throw new Error(vscode.l10n.t("agy was installed, but Levity can't find it yet. Restart VS Code or set 'levity.agyPath'."));
+      this.jobState = undefined;
+      this.setupJob = undefined;
+      await this.refreshAll();
+    } catch (e) {
+      const msg = errorText(e);
+      this.output.warn(`agy ${kind} failed: ${msg}`);
+      this.jobState = msg === "Cancelled" ? undefined : { ...(this.jobState ?? { kind, log: [] }), error: msg };
+    } finally {
+      this.setupJob = undefined;
+      this.syncContext();
+      this.changed.fire();
+    }
+  }
+
+  cancelSetupJob(): void {
+    if (this.setupJob) this.setupJob.cancel();
+    else { this.jobState = undefined; this.changed.fire(); }
+  }
+
+  /** Ausweichweg: das offizielle Skript sichtbar im Terminal ausführen. */
+  async installInTerminal(): Promise<void> {
+    this.jobState = undefined;
     const term = this.openSetupTerminal(vscode.l10n.t("Levity – install agy"));
     term.sendText(installCommand());
     this.waitForSetup("install");
-  }
-
-  /** Aktualisiert agy im Terminal (`agy update`). */
-  async runUpdate(): Promise<void> {
-    const loc = this.outdatedAgy ?? this.agy;
-    if (!loc) { await this.runInstall(); return; }
-    const term = this.openSetupTerminal(vscode.l10n.t("Levity – update agy"));
-    term.sendText(process.platform === "win32" ? `& "${loc.path}" update` : `"${loc.path}" update`);
-    this.waitForSetup("update");
   }
 
   private openSetupTerminal(name: string): vscode.Terminal {
@@ -974,7 +1023,12 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
         outdatedVersion: this.outdatedAgy?.version,
         loginError: this.loginError,
         waiting: this.setupWaiting,
+        job: this.jobState,
+        authMethods: this.authMethods(),
+        signingIn: this.signingIn,
+        authUrl: this.authUrl,
       },
+      account: this.accountInfo(),
       tier: this.tier, usage: this.usage, usageError: this.usageError,
       sessions, sessionsError: this.sessionsError,
       workspaceCwd: this.workspaceCwd ? pathKey(this.workspaceCwd) : undefined,
@@ -986,8 +1040,136 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
   /** Für die Statusleiste: aktuelle Kontingentdaten. */
   get usageGroups(): UsageGroup[] | undefined { return this.usage; }
 
-  /** Anmeldung im Terminal (agy acp --login). */
-  async login(): Promise<void> {
+  /** Anmeldewege, die agy anbietet – ohne API-Schlüssel (dafür bräuchte es eine Eingabe, die ACP nicht vorsieht). */
+  private authMethods(): AuthMethodInfo[] | undefined {
+    const list = this.conn?.initialized?.authMethods as AuthMethodInfo[] | undefined;
+    return list?.filter((m) => m && m.id && !/api[-_]?key/i.test(m.id)).map((m) => ({ id: m.id, name: m.name, description: m.description }));
+  }
+
+  /** Tarif aus einer ACP-Antwort merken (auch über Neustarts, bis zur Abmeldung). */
+  private learnTier(res: any): void {
+    const tier = res?._meta?.antigravity?.tier?.name;
+    if (!tier || tier === this.tier) return;
+    this.tier = tier;
+    void this.context.globalState.update(TIER_KEY, tier);
+    this.changed.fire();
+  }
+
+  /**
+   * Angemeldet, aber Tarif unbekannt: `authenticate` mit dem bekannten Anmeldeweg liefert ihn sofort,
+   * ohne Browser. Ohne bekannten Anmeldeweg nicht – ein anderer Weg könnte eine neue Anmeldung starten.
+   */
+  private tierProbe?: Promise<void>;
+  private fetchTierQuietly(): Promise<void> {
+    const methodId = this.context.globalState.get<string>(AUTH_METHOD_KEY);
+    if (this.tier || !methodId || this.signingIn || !this.conn?.initialized) return Promise.resolve();
+    this.tierProbe ??= this.conn.request<any>("authenticate", { methodId }, 15_000)
+      .then((res) => this.learnTier(res), () => undefined)
+      .finally(() => { this.tierProbe = undefined; });
+    return this.tierProbe;
+  }
+
+  private accountInfo(): AccountInfo {
+    const methodId = this.context.globalState.get<string>(AUTH_METHOD_KEY);
+    const signedIn = !!this.agy && !this.needsLogin && !!(this.usage || this.tier);
+    const method = methodId ? (this.authMethods()?.find((m) => m.id === methodId)?.name ?? methodId) : undefined;
+    const canLogout = !this.conn?.initialized || !!this.conn.initialized.agentCapabilities?.auth?.logout;
+    return { signedIn, method, canLogout };
+  }
+
+  /** Anmeldung über ACP `authenticate`: agy öffnet selbst den Browser, Levity wartet auf das Ergebnis. */
+  async login(methodId?: string): Promise<void> {
+    if (this.signingIn) return;
+    const agy = await this.resolveAgy(true);
+    if (!agy) { void vscode.window.showErrorMessage(this.agyError ?? "agy not found"); return; }
+    void vscode.commands.executeCommand("levity.sidebar.focus");
+    let conn: AcpConnection;
+    try { conn = await this.connection(); }
+    catch (e) { this.loginError = errorText(e); this.changed.fire(); return; }
+    const methods = this.authMethods() ?? [];
+    const id = methodId ?? methods.find((m) => m.id === "oauth-personal")?.id ?? methods[0]?.id ?? "oauth-personal";
+    this.signingIn = id;
+    this.loginCancelled = false;
+    this.authUrl = undefined;
+    this.loginError = undefined;
+    this.changed.fire();
+    // Kann agy den Browser nicht öffnen, steht der Link in seiner Ausgabe
+    const onStderr = (d: string) => {
+      const m = /https:\/\/accounts\.google\.com\/[^\s"'<>]+/.exec(String(d));
+      if (m) { this.authUrl = m[0]; this.changed.fire(); }
+    };
+    conn.on("stderr", onStderr);
+    try {
+      const res = await conn.request<any>("authenticate", { methodId: id }, 10 * 60_000);
+      this.learnTier(res);
+      await this.context.globalState.update(AUTH_METHOD_KEY, id);
+      this.needsLogin = false;
+      this.output.info(`signed in (${id})`);
+      conn.off("stderr", onStderr);
+      this.signingIn = undefined;
+      this.authUrl = undefined;
+      await this.refreshAll();
+    } catch (e) {
+      if (!this.loginCancelled) {
+        this.loginError = errorText(e);
+        this.output.warn(`sign-in failed: ${this.loginError}`);
+      }
+    } finally {
+      conn.off("stderr", onStderr);
+      this.signingIn = undefined;
+      this.authUrl = undefined;
+      this.syncContext();
+      this.changed.fire();
+    }
+  }
+
+  /** Bricht eine laufende Anmeldung ab: ACP kennt dafür keinen Befehl, also agy neu starten. */
+  cancelLogin(): void {
+    if (!this.signingIn) return;
+    this.loginCancelled = true;
+    this.conn?.dispose();
+    this.conn = undefined;
+  }
+
+  /** Abmelden (ACP `logout`); mit `switchAccount` danach gleich neu anmelden. */
+  async logout(switchAccount = false): Promise<void> {
+    const busy = [...this.panels].some((p) => p.busy);
+    const ok = switchAccount ? vscode.l10n.t("Switch account") : vscode.l10n.t("Sign out");
+    const detail = [
+      vscode.l10n.t("agy forgets your sign-in on this computer – also for agy in the terminal."),
+      busy ? vscode.l10n.t("Running chats are stopped.") : "",
+    ].filter(Boolean).join(" ");
+    const title = switchAccount ? vscode.l10n.t("Switch to another account?") : vscode.l10n.t("Sign out of agy?");
+    if (await vscode.window.showWarningMessage(title, { modal: true, detail }, ok) !== ok) return;
+    try {
+      const conn = await this.connection();
+      for (const p of this.panels) if (p.busy) void conn.request("session/cancel", { sessionId: p.sessionId }).catch(() => undefined);
+      await conn.request("logout", {}, 30_000);
+    } catch (e) {
+      void vscode.window.showErrorMessage(vscode.l10n.t("Sign-out failed: {0}", errorText(e)));
+      return;
+    }
+    this.output.info("signed out");
+    // Neuer agy-Prozess, damit keine Anmeldung im Speicher bleibt
+    this.conn?.dispose();
+    this.conn = undefined;
+    await this.context.globalState.update(AUTH_METHOD_KEY, undefined);
+    await this.context.globalState.update(TIER_KEY, undefined);
+    this.usage = undefined;
+    this.usageError = undefined;
+    this.tier = undefined;
+    this.needsLogin = true;
+    this.loginError = undefined;
+    for (const p of this.panels) p.post({ type: "quota", groups: [] });
+    this.syncContext();
+    this.changed.fire();
+    // Anmeldewege für die Seitenleiste wieder bereitstellen
+    void this.connection().then(() => this.changed.fire(), () => undefined);
+    if (switchAccount) await this.login();
+  }
+
+  /** Ausweichweg: Anmeldung im Terminal (agy acp --login). */
+  async loginInTerminal(): Promise<void> {
     const agy = await this.resolveAgy(true);
     if (!agy) { void vscode.window.showErrorMessage(this.agyError ?? "agy not found"); return; }
     const term = this.openSetupTerminal("Levity – agy login");

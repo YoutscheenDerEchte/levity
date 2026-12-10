@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Installing and updating agy no longer opens a terminal: Levity runs Google's official script in the background and shows a progress bar, the current step and an optional log in the sidebar. If it fails, you can try again or fall back to the terminal.
+- Signing in no longer goes through a terminal: "Continue with Google" opens your browser and Levity continues on its own once you are signed in. Gemini Enterprise and Agent Platform are under "Other sign-in options".
+- New: sign out and switch account, from the account row in the sidebar or with the commands "Levity: Sign out of agy" and "Levity: Switch agy account".
+- The account row shows your plan (e.g. Google AI Pro) and how you signed in.
+- More compact sidebar: logo, name and status side by side in one row, with the "New" button next to them; tighter sections and quota bars.
+- `levity.openDiffOnEdit` now also opens files agy changed without asking, after the answer, with an **Undo** button in the editor title.
+
 ## 0.2.2 – 2026-12-10
 
 (Includes everything planned for 0.2.1, which was not released separately.)

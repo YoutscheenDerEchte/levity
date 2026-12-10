@@ -98,6 +98,16 @@
         "category": "Levity"
       },
       {
+        "command": "levity.logout",
+        "title": "%cmd.logout%",
+        "category": "Levity"
+      },
+      {
+        "command": "levity.switchAccount",
+        "title": "%cmd.switchAccount%",
+        "category": "Levity"
+      },
+      {
         "command": "levity.installAgy",
         "title": "%cmd.installAgy%",
         "category": "Levity"
@@ -163,6 +173,13 @@
         "command": "levity.reportIssue",
         "title": "%cmd.reportIssue%",
         "category": "Levity"
+      },
+      {
+        "command": "levity.undoAppliedChange",
+        "title": "%cmd.undoAppliedChange%",
+        "category": "Levity",
+        "icon": "$(discard)",
+        "enablement": "resourceScheme == levity-applied"
       }
     ],
     "menus": {
@@ -195,6 +212,11 @@
           "command": "levity.rejectProposal",
           "when": "resourceScheme == levity-proposed",
           "group": "navigation@1"
+        },
+        {
+          "command": "levity.undoAppliedChange",
+          "when": "resourceScheme == levity-applied",
+          "group": "navigation@0"
         },
         {
           "command": "levity.exportChat",

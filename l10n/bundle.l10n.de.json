@@ -85,5 +85,14 @@
   "Requires {0}.": "Benötigt {0}.",
   "Add the MCP server \"{0}\"?": "MCP-Server „{0}“ hinzufügen?",
   "{0} has no quota left – this session uses {1}.": "{0} hat kein Kontingent mehr – diese Sitzung nutzt {1}.",
-  "{0} – agy's proposed change": "{0} – Änderungsvorschlag von agy"
+  "{0} – agy's proposed change": "{0} – Änderungsvorschlag von agy",
+  "agy was installed, but Levity can't find it yet. Restart VS Code or set 'levity.agyPath'.": "agy wurde installiert, aber Levity findet es noch nicht. Starten Sie VS Code neu oder setzen Sie 'levity.agyPath'.",
+  "Switch account": "Konto wechseln",
+  "Sign out": "Abmelden",
+  "agy forgets your sign-in on this computer – also for agy in the terminal.": "agy vergisst die Anmeldung auf diesem Computer – auch für agy im Terminal.",
+  "Running chats are stopped.": "Laufende Chats werden angehalten.",
+  "Switch to another account?": "Zu einem anderen Konto wechseln?",
+  "Sign out of agy?": "Bei agy abmelden?",
+  "Sign-out failed: {0}": "Abmelden fehlgeschlagen: {0}",
+  "{0} – changed by agy": "{0} – von agy geändert"
 }

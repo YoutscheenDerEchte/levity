@@ -33,12 +33,12 @@ export function App() {
         <img className="sb-logo" src={logo} alt="" />
         <div className="sb-brand-text">
           <div className="sb-wordmark">Levity</div>
-          <div className="sb-status" title={status}><span className={`lv-dot ${ready ? "ok" : state.agy.found ? "warn" : "err"}`} /> {status}</div>
+          <div className="sb-status" title={status}><span className={`lv-dot ${ready ? "ok" : state.agy.found ? "warn" : "err"}`} /> <span className="sb-status-text">{status}</span></div>
         </div>
+        <button className="sb-cta" onClick={() => send({ type: "newSession" })} disabled={!ready} title={t("New session")}>
+          <Icon name="plus" /> <span className="sb-cta-label">{t("New")}</span>
+        </button>
       </header>
-      <button className="sb-cta" onClick={() => send({ type: "newSession" })} disabled={!state.agy.found}>
-        <Icon name="plus" /> {t("New session")}
-      </button>
 
       <Section title={t("Account & usage")} open={ui.usageOpen} onToggle={() => setUi({ ...ui, usageOpen: !ui.usageOpen })}
         action={<button className="lv-btn sb-icon" title={t("Refresh")} onClick={() => send({ type: "refresh" })}>
@@ -154,9 +154,20 @@ function Section(props: { title: string; open: boolean; onToggle: () => void; co
 
 function Account({ state }: { state: SidebarState }) {
   if (state.setup.step !== "ready") return <Setup state={state} />;
+  const acc = state.account;
   return (
     <div className="sb-account">
-
+      <div className="sb-who">
+        <span className="sb-avatar"><Icon name="user" size={14} /></span>
+        <div className="sb-who-text">
+          <span className="sb-who-name">{state.tier ?? t("agy account")}</span>
+          <span className="sb-who-sub">{acc.method ? `${t("Signed in")} ${methodLabel(acc.method)}` : t("Signed in")}</span>
+        </div>
+        {acc.canLogout && <>
+          <button className="lv-btn sb-icon" title={t("Switch account")} onClick={() => send({ type: "logout", switchAccount: true })}><Icon name="swap" size={13} /></button>
+          <button className="lv-btn sb-icon" title={t("Sign out")} onClick={() => send({ type: "logout" })}><Icon name="logout" size={13} /></button>
+        </>}
+      </div>
       {state.usage?.map((g) => <UsageGroupView key={g.name} group={g} />)}
       {state.usageError && (
         <div className="sb-card warn sb-small">
@@ -168,6 +179,65 @@ function Account({ state }: { state: SidebarState }) {
   );
 }
 
+/** "Log in with Google" → "Google" usw. für die Kontozeile. */
+function methodLabel(name: string): string {
+  const m = /^log ?in with (.+)$/i.exec(name);
+  return m ? t("via {0}").replace("{0}", m[1]) : name;
+}
+
+function GoogleMark() {
+  return (
+    <svg className="sb-g" viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
+      <path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z" />
+      <path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.33-1.58-5.04-3.7H.96v2.33A9 9 0 0 0 9 18z" />
+      <path fill="#FBBC05" d="M3.96 10.72A5.4 5.4 0 0 1 3.68 9c0-.6.1-1.18.28-1.72V4.95H.96A9 9 0 0 0 0 9c0 1.45.35 2.83.96 4.05l3-2.33z" />
+      <path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A9 9 0 0 0 .96 4.95l3 2.33C4.67 5.16 6.66 3.58 9 3.58z" />
+    </svg>
+  );
+}
+
+/** Fortschritt einer Installation/Aktualisierung im Hintergrund. */
+function JobProgress({ job }: { job: NonNullable<SetupInfo["job"]> }) {
+  const [details, setDetails] = useState(false);
+  const running = !job.error;
+  const pct = job.progress !== undefined ? Math.round(job.progress * 100) : undefined;
+  return (
+    <div className={`sb-job ${job.error ? "failed" : ""}`}>
+      {running && (
+        <>
+          <div className="sb-job-head">
+            <span className="lv-dot run" />
+            <span>{job.kind === "update" ? t("Updating agy…") : t("Installing agy…")}</span>
+            {pct !== undefined && <span className="sb-job-pct">{pct}%</span>}
+          </div>
+          <div className={`sb-progress ${pct === undefined ? "indeterminate" : ""}`}><div style={pct !== undefined ? { width: `${pct}%` } : undefined} /></div>
+          <div className="sb-job-status lv-muted" title={job.status}>{job.status ?? t("Downloading from Google…")}</div>
+        </>
+      )}
+      {job.error && (
+        <div className="sb-job-error">
+          <div className="sb-job-head"><Icon name="warn" size={13} /> <span>{job.kind === "update" ? t("Update failed") : t("Installation failed")}</span></div>
+          <div className="sb-small sb-setup-error" title={job.error}>{job.error}</div>
+        </div>
+      )}
+      {job.log.length > 0 && (
+        <>
+          <button className="sb-link sb-small" onClick={() => setDetails(!details)}>{details ? t("Hide details") : t("Show details")}</button>
+          {details && <pre className="sb-log lv-mono">{job.log.slice(-40).join("\n")}</pre>}
+        </>
+      )}
+      <div className="sb-row-gap">
+        {running
+          ? <button className="lv-btn secondary" onClick={() => send({ type: "cancelSetupJob" })}>{t("Cancel")}</button>
+          : <>
+              <button className="lv-btn primary" onClick={() => send({ type: job.kind === "update" ? "runUpdate" : "runInstall" })}><Icon name="refresh" size={12} /> {t("Try again")}</button>
+              <button className="lv-btn secondary" onClick={() => send({ type: "cancelSetupJob" })}>{t("Close")}</button>
+            </>}
+      </div>
+    </div>
+  );
+}
+
 /** Einstiegs-Assistent: installieren / aktualisieren → anmelden → fertig. */
 function Setup({ state }: { state: SidebarState }) {
   const s = state.setup;
@@ -175,42 +245,51 @@ function Setup({ state }: { state: SidebarState }) {
   const waiting = (kind: SetupInfo["waiting"]) => s.waiting === kind && (
     <div className="sb-setup-wait sb-small"><span className="lv-dot run" /> {t("Waiting… Levity checks automatically.")}</div>
   );
+  const methods = s.authMethods ?? [];
+  const google = methods.find((m) => m.id === "oauth-personal");
+  const others = methods.filter((m) => m.id !== "oauth-personal");
   return (
-    <div className="sb-card sb-setup">
-      <div className="sb-card-title"><img className="sb-logo-sm" src={logo} alt="" /> {t("Set up Levity")}</div>
+    <div className="sb-setup">
       <ol className="sb-steps">
         <li className={installDone ? "done" : "active"}>
           <div className="sb-step-head">
             <span className="sb-step-num">{installDone ? <Icon name="check" size={11} /> : 1}</span>
-            {s.step === "update" ? t("Update agy") : t("Install agy")}
-            {installDone && state.agy.version && <span className="lv-muted sb-small">{state.agy.version}</span>}
+            {s.step === "update" ? t("Update agy") : installDone ? t("agy installed") : t("Install agy")}
+            {installDone && state.agy.version && <span className="lv-muted sb-small sb-step-meta">{state.agy.version}</span>}
           </div>
           {s.step === "install" && (
             <div className="sb-step-body">
-              <div className="lv-muted sb-small">{t("Levity talks to the Antigravity CLI (agy). Install it with Google's official script:")}</div>
-              <div className="sb-cmd">
-                <code className="lv-mono">{s.installCommand}</code>
-                <button className="lv-btn sb-icon" title={t("Copy")} onClick={() => send({ type: "copy", text: s.installCommand })}><Icon name="copy" size={12} /></button>
-              </div>
-              <div className="sb-row-gap">
-                <button className="lv-btn primary" disabled={!!s.waiting} onClick={() => send({ type: "runInstall" })}>
-                  <Icon name="terminal" size={12} /> {t("Install in terminal")}
+              {s.job ? <JobProgress job={s.job} /> : <>
+                <div className="lv-muted sb-small">{t("Levity works with Google's Antigravity CLI (agy). It installs in about a minute.")}</div>
+                <button className="lv-btn primary sb-big" disabled={!!s.waiting} onClick={() => send({ type: "runInstall" })}>
+                  <Icon name="download" size={14} /> {t("Install agy")}
                 </button>
-                <button className="lv-btn secondary" onClick={() => send({ type: "installHelp" })}>{t("Install guide")}</button>
-              </div>
-              {waiting("install")}
-              <button className="sb-link sb-small" onClick={() => send({ type: "openSettings" })}>{t("Already installed? Set the path to agy")}</button>
+                {waiting("install")}
+                <details className="sb-more sb-small">
+                  <summary>{t("More options")}</summary>
+                  <div className="sb-more-body">
+                    <button className="sb-link" onClick={() => send({ type: "openSettings" })}>{t("Already installed? Set the path to agy")}</button>
+                    <button className="sb-link" onClick={() => send({ type: "installTerminal" })}>{t("Install in a terminal instead")}</button>
+                    <button className="sb-link" onClick={() => send({ type: "installHelp" })}>{t("Install guide")}</button>
+                    <div className="sb-cmd">
+                      <code className="lv-mono">{s.installCommand}</code>
+                      <button className="lv-btn sb-icon" title={t("Copy")} onClick={() => send({ type: "copy", text: s.installCommand })}><Icon name="copy" size={12} /></button>
+                    </div>
+                    <p className="lv-muted">{t("Behind a company proxy, set the HTTPS_PROXY environment variable. Some company firewalls block downloading .exe files – then ask your IT to allow the download from storage.googleapis.com.")}</p>
+                  </div>
+                </details>
+              </>}
             </div>
           )}
           {s.step === "update" && (
             <div className="sb-step-body">
-              <div className="lv-muted sb-small">{t("agy {0} is too old – Levity needs {1} or newer.").replace("{0}", s.outdatedVersion ?? "?").replace("{1}", s.minVersion)}</div>
-              <div className="sb-row-gap">
-                <button className="lv-btn primary" disabled={!!s.waiting} onClick={() => send({ type: "runUpdate" })}>
-                  <Icon name="terminal" size={12} /> {t("Update agy")}
+              {s.job ? <JobProgress job={s.job} /> : <>
+                <div className="lv-muted sb-small">{t("agy {0} is too old – Levity needs {1} or newer.").replace("{0}", s.outdatedVersion ?? "?").replace("{1}", s.minVersion)}</div>
+                <button className="lv-btn primary sb-big" disabled={!!s.waiting} onClick={() => send({ type: "runUpdate" })}>
+                  <Icon name="download" size={14} /> {t("Update agy")}
                 </button>
-              </div>
-              {waiting("update")}
+                {waiting("update")}
+              </>}
             </div>
           )}
         </li>
@@ -218,12 +297,32 @@ function Setup({ state }: { state: SidebarState }) {
           <div className="sb-step-head"><span className="sb-step-num">2</span>{t("Sign in")}</div>
           {installDone && (
             <div className="sb-step-body">
-              <div className="lv-muted sb-small">{t("agy needs your Google account. Sign-in opens in a terminal and your browser.")}</div>
-              {s.loginError && <div className="sb-err sb-small sb-setup-error" title={s.loginError}>{s.loginError}</div>}
-              <div className="sb-row-gap">
-                <button className="lv-btn primary" disabled={!!s.waiting} onClick={() => send({ type: "login" })}>{t("Sign in")}</button>
-              </div>
-              {waiting("login")}
+              {s.signingIn ? (
+                <div className="sb-signin-wait">
+                  <div className="sb-job-head"><span className="lv-dot run" /> {t("Waiting for your browser…")}</div>
+                  <div className="lv-muted sb-small">{t("Finish signing in on the page that just opened. Levity continues automatically.")}</div>
+                  <div className="sb-row-gap">
+                    {s.authUrl && <button className="lv-btn secondary" onClick={() => send({ type: "openUrl", url: s.authUrl! })}>{t("Open sign-in page")}</button>}
+                    <button className="lv-btn secondary" onClick={() => send({ type: "cancelLogin" })}>{t("Cancel")}</button>
+                  </div>
+                </div>
+              ) : <>
+                <div className="lv-muted sb-small">{t("Sign in with the Google account you use for Antigravity.")}</div>
+                {s.loginError && <div className="sb-err sb-small sb-setup-error" title={s.loginError}>{s.loginError}</div>}
+                <button className="sb-google" disabled={!!s.waiting} onClick={() => send({ type: "login", methodId: google?.id })}>
+                  <GoogleMark /> {t("Continue with Google")}
+                </button>
+                {waiting("login")}
+                <details className="sb-more sb-small">
+                  <summary>{t("Other sign-in options")}</summary>
+                  <div className="sb-more-body">
+                    {others.map((m) => (
+                      <button key={m.id} className="sb-link" title={m.description} onClick={() => send({ type: "login", methodId: m.id })}>{m.name}</button>
+                    ))}
+                    <button className="sb-link" onClick={() => send({ type: "loginTerminal" })}>{t("Sign in in a terminal")}</button>
+                  </div>
+                </details>
+              </>}
             </div>
           )}
         </li>
@@ -231,11 +330,7 @@ function Setup({ state }: { state: SidebarState }) {
           <div className="sb-step-head"><span className="sb-step-num">3</span>{t("Start your first session")}</div>
         </li>
       </ol>
-      <details className="sb-proxy sb-small">
-        <summary>{t("Problems with the download?")}</summary>
-        <p className="lv-muted">{t("Behind a company proxy, set the HTTPS_PROXY environment variable. Some company firewalls block downloading .exe files – then ask your IT to allow the download from storage.googleapis.com.")}</p>
-      </details>
-      <button className="lv-btn secondary" onClick={() => send({ type: "refresh" })}><Icon name="refresh" size={12} spin={state.loading} /> {t("Check again")}</button>
+      <button className="sb-link sb-small sb-recheck" onClick={() => send({ type: "refresh" })}><Icon name="refresh" size={11} spin={state.loading} /> {t("Check again")}</button>
     </div>
   );
 }

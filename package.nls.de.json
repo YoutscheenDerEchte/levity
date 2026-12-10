@@ -13,9 +13,9 @@
   "wt.title": "Erste Schritte mit Levity",
   "wt.desc": "Antigravity CLI (agy) einrichten und die erste Agenten-Sitzung starten.",
   "wt.install.title": "Antigravity CLI installieren",
-  "wt.install.desc": "Levity spricht mit `agy`, der Antigravity CLI von Google. Levity startet das offizielle Installationsskript in einem Terminal und merkt selbst, wenn agy bereit ist.\n[agy installieren](command:levity.installAgy)\nHinter einem Firmen-Proxy? `HTTPS_PROXY` setzen. Manche Firmen-Firewalls sperren den Download von `.exe`-Dateien – dann die IT um Freigabe bitten.",
+  "wt.install.desc": "Levity spricht mit `agy`, der Antigravity CLI von Google. Levity lädt und installiert sie mit Googles offiziellem Skript im Hintergrund und zeigt den Fortschritt in der Seitenleiste.\n[agy installieren](command:levity.installAgy)\nHinter einem Firmen-Proxy? `HTTPS_PROXY` setzen. Manche Firmen-Firewalls sperren den Download von `.exe`-Dateien – dann die IT um Freigabe bitten.",
   "wt.signin.title": "Anmelden",
-  "wt.signin.desc": "agy braucht Ihr Google-Konto. Die Anmeldung öffnet sich im Terminal und im Browser; danach macht Levity selbst weiter.\n[Anmelden](command:levity.login)",
+  "wt.signin.desc": "agy braucht Ihr Google-Konto. Für die Anmeldung öffnet sich Ihr Browser; danach macht Levity selbst weiter.\n[Anmelden](command:levity.login)",
   "wt.session.title": "Erste Sitzung starten",
   "wt.session.desc": "Der Chat öffnet sich als Editor-Tab. Unteragenten erscheinen als Live-Karten – beim Überfahren sehen Sie Definition und Modell.\n[Neue Sitzung](command:levity.newSession)",
   "cmd.forkSession": "Sitzung verzweigen",
@@ -27,7 +27,7 @@
   "cmd.reportIssue": "Problem melden",
   "cmd.acceptProposal": "Änderung übernehmen",
   "cmd.rejectProposal": "Änderung ablehnen",
-  "cfg.openDiffOnEdit": "Wenn agy eine Datei ändern möchte, zusätzlich die ganze Datei nebeneinander in einem Editor-Tab öffnen, mit **Übernehmen** und **Ablehnen** in der Titelleiste. (Der Chat zeigt die Änderung immer nebeneinander.)",
+  "cfg.openDiffOnEdit": "Dateiänderungen von agy als ganze Dateien nebeneinander in Editor-Tabs öffnen: wenn agy eine Datei ändern möchte (mit **Übernehmen** / **Ablehnen** in der Titelleiste) und nach jeder Antwort für Dateien, die agy ohne Rückfrage geändert hat (mit **Rückgängig**). Der Chat zeigt Änderungen immer nebeneinander.",
   "cmd.whatsNew": "Was ist neu",
   "cfg.notifications": "Benachrichtigen, wenn agy eine längere Antwort beendet oder eine Erlaubnis braucht, während VS Code im Hintergrund ist.",
   "cfg.accent": "Akzentfarbe der Levity-Ansichten.",
@@ -35,5 +35,8 @@
   "cfg.accent.ocean": "Blau",
   "cfg.accent.forest": "Grün",
   "cfg.accent.sunset": "Orange und Rot",
-  "cfg.accent.mono": "Grau"
+  "cfg.accent.mono": "Grau",
+  "cmd.logout": "Bei agy abmelden",
+  "cmd.switchAccount": "agy-Konto wechseln",
+  "cmd.undoAppliedChange": "Änderung rückgängig machen"
 }
