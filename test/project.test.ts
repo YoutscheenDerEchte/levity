@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { agentMarkdown, ancestorDirs, cleanStepText, findAgyProject, findCustomizations, readBrainContents } from "../src/agents/project";
 import type { AgentNode } from "../src/shared/protocol";
 
@@ -38,7 +39,8 @@ test("project: rules, skills, workflows and config from the folder up to the rep
 test("project: finds the agy project whose folders contain the workspace", () => {
   const home = tmp(), ws = path.join(tmp(), "Shop Cart");
   const dir = path.join(home, ".gemini", "config", "projects");
-  const uri = "file:///" + ws.replace(/\\/g, "/").replace(/^([A-Za-z]):/, (_, d: string) => `${d.toLowerCase()}%3A`).split("/").map((s) => s.replace(/ /g, "%20")).join("/");
+  // agy schreibt Windows-Laufwerke als "file:///c%3A/…"
+  const uri = pathToFileURL(ws).href.replace(/^file:\/\/\/([A-Za-z]):/, (_, d: string) => `file:///${d.toLowerCase()}%3A`);
   write(path.join(dir, "other.json"), JSON.stringify({ id: "other", name: "Other", projectResources: { resources: [{ folderUri: "file:///elsewhere" }] } }));
   write(path.join(dir, "broken.json"), "{ nope");
   write(path.join(dir, "p1.json"), JSON.stringify({
