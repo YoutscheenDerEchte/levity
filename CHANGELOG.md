@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1 – 2026-12-11
+
+- Calmer "Levity" wordmark in the sidebar: the colours stay in the logo, the name uses the text colour with a soft fade into violet – easier to read in dark and light themes.
+
 ## 0.5.0 – 2026-12-11
 
 - New: **languages** – Spanish and Simplified Chinese join English and German. Levity follows the VS Code display language, or pick one with `levity.language`.

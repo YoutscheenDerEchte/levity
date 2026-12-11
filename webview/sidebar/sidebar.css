@@ -21,9 +21,12 @@ body { background: transparent; }
 }
 .sb-logo-sm { width: 18px; height: 18px; border-radius: 5px; flex: none; }
 .sb-brand-text { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }
+/* Schriftzug ruhig halten: die Farbe trägt das Logo. Nur ein leiser Verlauf ins Markenviolett. */
 .sb-wordmark {
-  width: fit-content; font-size: 15px; font-weight: 700; letter-spacing: .02em; line-height: 1.15;
-  background: var(--lv-logo-gradient); -webkit-background-clip: text; background-clip: text; color: transparent;
+  width: fit-content; font-size: 15.5px; font-weight: 600; letter-spacing: -.015em; line-height: 1.15;
+  color: var(--lv-fg);
+  background: linear-gradient(90deg, var(--lv-fg) 35%, color-mix(in srgb, var(--lv-brand) 75%, var(--lv-fg)) 110%);
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
 }
 .sb-status { display: flex; align-items: center; min-width: 0; gap: 5px; font-size: 11px; color: var(--lv-muted); white-space: nowrap; }
 .sb-status .lv-dot { width: 6px; height: 6px; }
