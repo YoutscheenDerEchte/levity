@@ -401,3 +401,6 @@ body { background: transparent; }
 .sb.sp-enter > :not(.sp) { animation: sp-content .5s ease both; }
 @keyframes sp-content { from { opacity: 0; transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) { .sp *, .sp { animation-duration: .01s !important; transition-duration: .2s !important; } }
+
+/* Erste Suche nach agy läuft: neutral statt Installationskarte */
+.sb-checking { display: flex; align-items: center; gap: 7px; padding: 10px 14px; font-size: 12px; }

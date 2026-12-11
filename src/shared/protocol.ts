@@ -448,6 +448,8 @@ export interface SessionListItem {
 
 export interface AgyStatus {
   found: boolean;
+  /** Die erste Suche nach agy läuft noch – noch nicht „nicht gefunden“ anzeigen. */
+  checking?: boolean;
   path?: string;
   version?: string;
   error?: string;

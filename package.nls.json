@@ -1,5 +1,5 @@
 {
-  "ext.description": "Visual agent chat for the Antigravity CLI (agy): subagent cards, live agent map, side-by-side diffs, MCP & plugin catalog, session manager and quota in the sidebar.",
+  "ext.description": "Open Antigravity's black box: see every subagent live – agent cards, agent map, cost per agent, swarm replay – swap a subagent's model and rerun in one click. Then shape it: custom agents with their own MCP servers & skills, teams built visually. Chat for the Antigravity CLI (agy).",
   "view.sidebar": "Overview",
   "cmd.newSession": "New Session",
   "cmd.refresh": "Refresh",

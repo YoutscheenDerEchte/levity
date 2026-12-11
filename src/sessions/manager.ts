@@ -84,6 +84,8 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
   private usageError?: string;
   private tier?: string;
   private loading = false;
+  /** Wurde schon einmal nach agy gesucht? Vorher zeigt die Seitenleiste „Lädt…“ statt der Installation. */
+  private agyChecked = false;
   private usageTimer?: NodeJS.Timeout;
   private readonly brain = new BrainReader();
   private readonly agentDefs = new AgentDefinitions(() => this.workspaceCwd);
@@ -535,6 +537,7 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
       this.agyError = undefined;
       this.output.info(`agy ${loc.version} at ${loc.path}`);
     }
+    if (!this.agyChecked) { this.agyChecked = true; this.changed.fire(); }
     return this.agy;
   }
 
@@ -1331,7 +1334,7 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
   sidebarState(): SidebarState {
     const agy: AgyStatus = this.agy
       ? { found: true, path: this.agy.path, version: this.agy.version }
-      : { found: false, error: this.agyError };
+      : { found: false, error: this.agyError, checking: !this.agyChecked };
     const openIds = new Set([...this.bySession.keys()]);
     const items = new Map<string, SessionListItem>();
     for (const s of this.remoteSessions) {

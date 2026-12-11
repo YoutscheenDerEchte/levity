@@ -1,8 +1,9 @@
-# Levity
+# Levity – open Antigravity's black box
 
-**A calm, visual agent chat for the Antigravity CLI (`agy`) in VS Code – with a real overview of every agent at work.**
+**See what your agents do. Then shape how they work.**
 
-![Levity: three subagents review a project in parallel – live agent cards in the chat, the agent map with a nested subagent and the messages between agents on the right, hover cards with model, definition and brief](media/screenshots/hero.gif)
+Levity is a visual agent chat for the Antigravity CLI (`agy`) in VS Code. agy hands work to subagents, teams and swarms –
+Levity shows you who does what, what it costs, and lets you change it in one click.
 
 > Found a bug or missing something? Please report it
 > (sidebar → bug icon, or **Levity: Report a Problem** – opens a GitHub issue with your versions filled in).
@@ -10,46 +11,46 @@
 > Levity is an independent open-source project. It is **not affiliated with, endorsed by or sponsored by Google or Anthropic.**
 > "Antigravity" and "Gemini" are trademarks of Google LLC.
 
-## Why Levity
+## 1 · See inside
 
-When agy hands work to subagents, a team or a swarm, the terminal shows little of it.
-Levity makes it visible:
+Usually agy is a black box: you send a prompt, wait, and get an answer. To improve your prompts and your results,
+you need to see what happened under the hood.
+
+![Three subagents run in parallel: live agent cards in the chat, the agent map with a nested subagent, a hover card that restarts the Bug Hunter with another model, and the quota receipt with the cost per agent](media/screenshots/blackbox.gif)
 
 - **Subagent cards** right in the chat: live steps, status, model, tokens – nested agents included.
-  Restart a subagent with a different model (inherit, Flash Lite, Flash, Pro).
-- **Agent map**: a live tree of the main agent and all subagents, with messages flowing between them.
+- **Agent map**: a live tree of the main agent and all subagents, with the messages flowing between them.
+- **Swap the model and rerun**: hover any agent to see its model, brief and definition – and restart it with
+  Flash Lite, Flash or Pro in one click.
+- **Quota receipt** after each answer: what it cost, per agent.
+- **Swarm replay**: replay a finished run as a timeline – one lane per agent, every step and message. Export it as a
+  single HTML file to share.
+- **Swarm watchdog**: warns when a subagent loops, stalls or burns tokens fast – with one click to restart it on Flash Lite.
+
+![Swarm replay: one lane per agent, the scrubber runs through the session and shows each step](media/screenshots/replay.gif)
+
+## 2 · Then shape it
+
+Once you see how your agents work, take control: define your own agents and orchestrate them as a team.
+
+![Agent Studio: an agent gets its own MCP server and skill, a team is built with clicks and re-wired like a node editor, then runs in a new chat stage by stage](media/screenshots/studio.gif)
+
+- **Agent Studio**: create subagents with a form instead of hand-written Markdown – model, tools, shell policy,
+  instructions – and give each agent **its own MCP servers, plugins and skills**.
+- **Team builder**: members run in parallel or in stages. Build it in a form and on a visual board side by side; drag,
+  cut and re-wire connections like in a node editor.
+- **One click to run**: a team starts in a new chat; the agent map shows it working, stage by stage.
+- Your agents and teams have their own section in the sidebar.
+
+## More highlights
+
 - **Goal mode** (`/goal`): a goal bar with status, running time and pause / continue / end.
 - **Teamwork** (`/teamwork`) and **swarm** (`/swarm`) views: members, their status and model, and the swarm's message board.
   *Experimental – see below.*
-- **Swarm replay**: replay a finished session as a timeline – one lane per agent, every step and message, play/pause and
-  a scrubber. Export it as a single HTML file to share (paths in your workspace and home folder are shortened).
-- **Swarm watchdog**: warns when a subagent repeats the same tool call, stalls for 10 minutes or burns tokens unusually fast –
-  with one click to restart it on Flash Lite, stop the answer or open the agent map.
-- **Quota receipt** after each answer: how much of the 5-hour and weekly quota it used, and which agent used the tokens.
-  Optional budget per answer (`levity.answerBudget`).
-- **Agent Studio**: create custom subagents with a form instead of hand-written Markdown (model, tools, shell policy,
-  instructions) and give each agent its own MCP servers, plugins and skills. Build team presets in a form and on a
-  visual board side by side: members run in parallel or after each other, branch with "Then" / "In parallel", and
-  connections can be dragged, cut and re-wired like in a node editor. Your agents and teams have their own section in the
-  sidebar: **Run** starts a team right there, a click opens an agent or team in the Studio.
 - **Project page**: every session has a button that opens its project in a tab – rules (`AGENTS.md`, `GEMINI.md`,
   `.agents/rules`), agents and teams, skills and workflows, MCP servers, plugins and config files, the agy project with its
   permissions, and every session with its brain folder: a readable log per agent and subagent, step outputs, scratch files
   and uploads.
-
-Hover any agent – in the chat or on the map – to see its model, its brief and its definition, and to restart it with another model:
-
-![Hover cards on the agent map and in the chat: model, restart with another model, agent definition and brief](media/screenshots/agents-hover.gif)
-
-## See it in action
-
-**Agent Studio and team presets** – start a saved team with one click; the quota receipt shows what the answer cost, per agent:
-
-![Agent Studio: a custom agent and a team preset, the team runs as two parallel subagents, then the quota receipt lists the cost per agent](media/screenshots/team.gif)
-
-**Swarm replay** – one lane per agent, every step and every message, at up to 4× speed:
-
-![Swarm replay of a finished team session: timeline with one lane per agent, step details and the messages between agents](media/screenshots/replay.gif)
 
 **Fix with agy** – straight from the light bulb on a TypeScript error:
 

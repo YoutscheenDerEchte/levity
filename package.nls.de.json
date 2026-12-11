@@ -1,5 +1,5 @@
 {
-  "ext.description": "Visueller Agenten-Chat für die Antigravity CLI (agy): Unteragenten-Karten, Live-Agentenkarte, Diffs nebeneinander, MCP- & Plugin-Katalog, Sitzungen und Kontingent in der Seitenleiste.",
+  "ext.description": "Öffne die Blackbox von Antigravity: jeden Unteragenten live sehen – Agenten-Karten im Chat, Agentenkarte, Kosten pro Agent, Schwarm-Replay – Modell eines Unteragenten tauschen und mit einem Klick neu starten. Dann gestalten: eigene Agenten mit eigenen MCP-Servern & Skills, Teams grafisch bauen. Chat für die Antigravity CLI (agy).",
   "view.sidebar": "Übersicht",
   "cmd.newSession": "Neue Sitzung",
   "cmd.refresh": "Aktualisieren",

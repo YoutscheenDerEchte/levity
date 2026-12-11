@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.2 – 2026-12-11
+
+- Fixed: right after the start animation the sidebar briefly showed "Install agy" before Levity had found agy. It now shows "Loading…" until the check is done.
+- New README and Marketplace description: "Open Antigravity's black box" – new animations for the agent views, the Agent Studio and the swarm replay.
+
 ## 0.5.1 – 2026-12-11
 
 - Calmer "Levity" wordmark in the sidebar: the colours stay in the logo, the name uses the text colour with a soft fade into violet – easier to read in dark and light themes.

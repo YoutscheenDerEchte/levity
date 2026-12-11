@@ -52,7 +52,7 @@ export function App() {
   if (!state) return <>{splashEl}<div className="sb-loading"><span className="lv-dot run" /></div></>;
 
   const ready = state.setup.step === "ready";
-  const status = !state.agy.found ? t("agy not found") : !ready ? t("Not signed in") : `agy ${state.agy.version ?? ""}${state.tier ? ` · ${state.tier}` : ""}`;
+  const status = state.agy.checking ? t("Loading…") : !state.agy.found ? t("agy not found") : !ready ? t("Not signed in") : `agy ${state.agy.version ?? ""}${state.tier ? ` · ${state.tier}` : ""}`;
   const tools = state.tools;
   const toolCount = tools ? tools.mcp.length + tools.plugins.length + tools.schedules.length + (tools.skills?.length ?? 0) : 0;
   return (
@@ -62,7 +62,7 @@ export function App() {
         <img className="sb-logo" src={logo} alt="" />
         <div className="sb-brand-text">
           <div className="sb-wordmark">Levity</div>
-          <div className="sb-status" title={status}><span className={`lv-dot ${ready ? "ok" : state.agy.found ? "warn" : "err"}`} /> <span className="sb-status-text">{status}</span></div>
+          <div className="sb-status" title={status}><span className={`lv-dot ${ready ? "ok" : state.agy.checking ? "run" : state.agy.found ? "warn" : "err"}`} /> <span className="sb-status-text">{status}</span></div>
         </div>
         <button className="sb-cta" onClick={() => send({ type: "newSession" })} disabled={!ready} title={t("New session")}>
           <Icon name="plus" /> <span className="sb-cta-label">{t("New")}</span>
@@ -71,7 +71,9 @@ export function App() {
 
       {ready
         ? <Quota state={state} open={!!ui.accountOpen} onToggle={() => setUi({ ...ui, accountOpen: !ui.accountOpen })} />
-        : <div className="sb-setup-wrap"><Account state={state} /></div>}
+        : state.agy.checking
+          ? <div className="sb-checking lv-muted"><span className="lv-dot run" /> {t("Loading…")}</div>
+          : <div className="sb-setup-wrap"><Account state={state} /></div>}
 
       {state.studio && (
         <Section title={t("Agent Studio")} count={(state.studio.agents.length + state.studio.teams.length) || undefined}
