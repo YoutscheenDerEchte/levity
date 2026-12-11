@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 – 2026-12-11
 
 - New: **Agents & teams** section in the sidebar – start a team preset with one click (Levity asks for the task), open an agent or team straight in the Agent Studio, or create a new one.
 - New: **Project view** below the sidebar – rules (AGENTS.md, GEMINI.md, .agents/rules), agents and teams, skills and workflows, MCP servers, plugins and config files, the agy project with its permissions, and all sessions of the folder with their brain folder: readable logs per agent and subagent, step outputs, scratch files and uploads. No rules yet? One click creates an AGENTS.md.

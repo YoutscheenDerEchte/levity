@@ -2,7 +2,7 @@
   "name": "levity",
   "displayName": "Levity – Antigravity CLI (agy) Agent Chat",
   "description": "%ext.description%",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "publisher": "Levity",
   "license": "MIT",
   "repository": {
