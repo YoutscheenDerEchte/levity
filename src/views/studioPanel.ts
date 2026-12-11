@@ -2,11 +2,11 @@
 import * as vscode from "vscode";
 import fs from "node:fs";
 import path from "node:path";
-import type { HostToStudio, StudioAgent, StudioToHost, TeamPreset, ThemeMessage } from "../shared/protocol";
+import type { HostToStudio, StudioAgent, StudioFocus, StudioToHost, TeamPreset, ThemeMessage } from "../shared/protocol";
 import { agentDir, agentToMarkdown, listStudioAgents, validateAgent } from "../agents/studio";
 import { webviewHtml } from "./webviewHtml";
 
-const TEAMS_KEY = "levity.teams";
+export const TEAMS_KEY = "levity.teams";
 const BUILTINS = ["self", "research", "browser"];
 
 export const DEFAULT_TEAMS: TeamPreset[] = [
@@ -28,6 +28,8 @@ export const DEFAULT_TEAMS: TeamPreset[] = [
 export interface StudioDeps {
   workspace: () => string | undefined;
   context: vscode.ExtensionContext;
+  /** Agenten oder Teams geändert (Seitenleiste und Projektansicht neu zeichnen). */
+  onChange: () => void;
   theme: () => ThemeMessage;
   tryAgent: (name: string) => Promise<void>;
   runTeam: (team: TeamPreset, task: string) => Promise<void>;
@@ -36,10 +38,18 @@ export interface StudioDeps {
 export class StudioPanel {
   private static current?: StudioPanel;
   readonly panel: vscode.WebviewPanel;
+  private ready = false;
+  private pendingFocus?: StudioFocus;
 
-  static show(extensionUri: vscode.Uri, deps: StudioDeps): void {
-    if (StudioPanel.current) { StudioPanel.current.panel.reveal(); StudioPanel.current.pushState(); return; }
+  static show(extensionUri: vscode.Uri, deps: StudioDeps, focus?: StudioFocus): void {
+    const cur = StudioPanel.current;
+    if (cur) {
+      cur.panel.reveal(); cur.pushState();
+      if (focus) { if (cur.ready) cur.post({ type: "focus", focus }); else cur.pendingFocus = focus; }
+      return;
+    }
     StudioPanel.current = new StudioPanel(extensionUri, deps);
+    StudioPanel.current.pendingFocus = focus;
   }
 
   private constructor(extensionUri: vscode.Uri, private readonly deps: StudioDeps) {
@@ -72,6 +82,8 @@ export class StudioPanel {
           this.post(this.deps.theme());
           this.post({ type: "init", locale: vscode.env.language, hasWorkspace: !!this.deps.workspace() });
           this.pushState();
+          this.ready = true;
+          if (this.pendingFocus) { this.post({ type: "focus", focus: this.pendingFocus }); this.pendingFocus = undefined; }
           break;
         case "saveAgent": this.saveAgent(m.agent, m.previousPath); break;
         case "deleteAgent": await this.deleteAgent(m.path, m.name); break;
@@ -79,6 +91,7 @@ export class StudioPanel {
         case "tryAgent": await this.deps.tryAgent(m.name); break;
         case "saveTeams":
           await this.deps.context.globalState.update(TEAMS_KEY, m.teams);
+          this.deps.onChange();
           this.pushState();
           break;
         case "runTeam": {
@@ -106,6 +119,7 @@ export class StudioPanel {
     fs.writeFileSync(target, agentToMarkdown(agent), "utf8");
     if (previousPath && !same && fs.existsSync(previousPath)) fs.unlinkSync(previousPath); // umbenannt oder verschoben
     this.post({ type: "saved", path: target });
+    this.deps.onChange();
     this.pushState();
   }
 
@@ -115,6 +129,7 @@ export class StudioPanel {
     fs.unlinkSync(file);
     const dir = path.dirname(file);
     if (path.basename(file) === "agent.md" && fs.readdirSync(dir).length === 0) fs.rmdirSync(dir);
+    this.deps.onChange();
     this.pushState();
   }
 }

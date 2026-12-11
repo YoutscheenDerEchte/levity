@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import type { HostToSidebar, SessionListItem, SetupInfo, SidebarState, SidebarToHost, ToolsState, UsageGroup } from "../../src/shared/protocol";
+import type { HostToSidebar, SessionListItem, SetupInfo, SidebarState, SidebarToHost, StudioFocus, StudioSummary, ToolsState, UsageGroup } from "../../src/shared/protocol";
 import { onHostMessage, post, getState, setState } from "../shared/vscode";
 import { formatReset, relativeTime, setLocale, t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
@@ -12,7 +12,7 @@ interface Hits { query: string; map: Map<string, string> }
 
 const send = (m: SidebarToHost) => post(m);
 
-interface UiState { usageOpen: boolean; sessionsOpen: boolean; toolsOpen?: boolean; scope: "workspace" | "all"; query: string }
+interface UiState { usageOpen: boolean; sessionsOpen: boolean; agentsOpen?: boolean; toolsOpen?: boolean; scope: "workspace" | "all"; query: string }
 
 export function App() {
   const [state, setStateS] = useState<SidebarState | null>(null);
@@ -67,6 +67,14 @@ export function App() {
         <SessionList state={state} ui={ui} setUi={setUi} hits={liveHits} />
       </Section>
 
+      {state.studio && (
+        <Section title={t("Agents & teams")} count={(state.studio.agents.length + state.studio.teams.length) || undefined}
+          open={ui.agentsOpen !== false} onToggle={() => setUi({ ...ui, agentsOpen: ui.agentsOpen === false })}
+          action={<button className="lv-btn sb-icon" title={t("Open Agent Studio")} onClick={() => send({ type: "openStudio" })}><Icon name="users" /></button>}>
+          <Agents studio={state.studio} ready={ready} />
+        </Section>
+      )}
+
       {state.agy.found && (
         <Section title={t("MCP, plugins & schedules")} count={state.tools ? (state.tools.mcp.filter((s) => !s.disabled).length + state.tools.plugins.filter((p) => p.enabled).length) || undefined : undefined} open={!!ui.toolsOpen} onToggle={() => setUi({ ...ui, toolsOpen: !ui.toolsOpen })}>
           <Tools tools={state.tools} />
@@ -100,9 +108,6 @@ function Tools({ tools }: { tools?: ToolsState }) {
     <div className="sb-toolbox">
       <button className="lv-btn secondary sb-catalog-btn" onClick={() => send({ type: "openCatalog" })}>
         <Icon name="star" size={12} /> {t("Discover plugins & MCP servers")}
-      </button>
-      <button className="lv-btn secondary sb-catalog-btn" onClick={() => send({ type: "openStudio" })}>
-        <Icon name="users" size={12} /> {t("Agent Studio: custom agents & teams")}
       </button>
       <div className="sb-tools-head">
         <span><Icon name="plug" size={12} /> {t("MCP servers")}</span>
@@ -152,6 +157,54 @@ function Tools({ tools }: { tools?: ToolsState }) {
         </div>
       ))}
       {tools.schedules.length > 0 && <div className="lv-muted sb-tools-note">{t("Schedules are switched on in agy's Automations dashboard.")}</div>}
+    </div>
+  );
+}
+
+/** Abschnitt „Agenten & Teams“: Teams mit einem Klick starten, eigene Agenten öffnen, neu anlegen. */
+function Agents({ studio, ready }: { studio: StudioSummary; ready: boolean }) {
+  const open = (focus?: StudioFocus) => send({ type: "openStudio", focus });
+  const model = (m: string) => (m === "pro" ? "Pro" : m === "flash" ? "Flash" : "");
+  return (
+    <div className="sb-toolbox sb-agentbox">
+      <div className="sb-tools-head">
+        <span><Icon name="users" size={12} /> {t("Team presets")}</span>
+        <button className="lv-btn sb-icon" title={t("New team")} onClick={() => open({ tab: "teams", create: true })}><Icon name="plus" /></button>
+      </div>
+      {studio.teams.length === 0 && <div className="lv-muted sb-tools-empty">{t("No teams yet. A team starts several subagents in parallel.")}</div>}
+      {studio.teams.map((tm) => (
+        <div key={tm.id} className="sb-tool sb-agent">
+          <button className="sb-tool-main sb-tool-open" title={t("Edit in Agent Studio")} onClick={() => open({ tab: "teams", teamId: tm.id })}>
+            <span className="sb-tool-name">{tm.name}</span>
+            <span className="sb-tool-sub">{tm.members.join(" · ")}</span>
+          </button>
+          <button className="lv-btn sb-run" disabled={!ready} title={t("Run this team in a new chat")} onClick={() => send({ type: "runTeam", teamId: tm.id })}>
+            <Icon name="play" size={10} /> {t("Run")}
+          </button>
+        </div>
+      ))}
+
+      <div className="sb-tools-head">
+        <span><Icon name="bot" size={12} /> {t("Custom agents")}</span>
+        <button className="lv-btn sb-icon" title={t("New agent")} onClick={() => open({ tab: "agents", create: true })}><Icon name="plus" /></button>
+      </div>
+      {studio.agents.length === 0 ? (
+        <div className="sb-agents-empty">
+          <p className="lv-muted">{t("Custom agents are specialists agy can hand work to – a reviewer, a test writer, a docs writer …")}</p>
+          <button className="lv-btn primary" onClick={() => open({ tab: "agents", create: true })}><Icon name="plus" size={12} /> {t("Create your first agent")}</button>
+        </div>
+      ) : studio.agents.map((a) => (
+        <div key={a.path} className="sb-tool sb-agent" title={a.description}>
+          <button className="sb-tool-main sb-tool-open" onClick={() => open({ tab: "agents", path: a.path })}>
+            <span className="sb-tool-name">{a.name} <span className="lv-pill">{a.scope === "global" ? t("Global") : t("Project")}</span>{model(a.model) && <> <span className="lv-pill">{model(a.model)}</span></>}</span>
+            <span className="sb-tool-sub">{a.description}</span>
+          </button>
+          <button className="lv-btn sb-icon sb-tool-x" title={t("Edit in Agent Studio")} onClick={() => open({ tab: "agents", path: a.path })}><Icon name="edit" size={12} /></button>
+        </div>
+      ))}
+      <button className="lv-btn secondary sb-catalog-btn sb-studio-btn" onClick={() => open()}>
+        <Icon name="users" size={12} /> {t("Open Agent Studio")}
+      </button>
     </div>
   );
 }

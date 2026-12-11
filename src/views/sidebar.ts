@@ -64,7 +64,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         break;
       }
       case "remoteControl": await this.manager.remoteControl(m.action); break;
-      case "openStudio": this.manager.openStudio(); break;
+      case "openStudio": this.manager.openStudio(m.focus); break;
+      case "runTeam": await this.manager.runTeamById(m.teamId); break;
       case "replaySession": await this.manager.replaySession(m.sessionId, m.title); break;
       case "openSettings": await vscode.commands.executeCommand("workbench.action.openSettings", "levity"); break;
       case "installHelp": await vscode.env.openExternal(vscode.Uri.parse(INSTALL_HELP_URL)); break;

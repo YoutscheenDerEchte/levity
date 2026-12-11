@@ -165,11 +165,19 @@ export interface StudioAgent {
 }
 export interface TeamMember { agent: string; model: SubagentModel; brief: string }
 export interface TeamPreset { id: string; name: string; members: TeamMember[] }
+/** Was das Studio beim Öffnen zeigen soll (aus der Seitenleiste oder der Projektansicht). */
+export interface StudioFocus { tab: "agents" | "teams"; path?: string; teamId?: string; create?: boolean }
+/** Kurzfassung für den Abschnitt „Agenten“ in der Seitenleiste. */
+export interface StudioSummary {
+  agents: { name: string; scope: StudioAgent["scope"]; model: StudioAgent["model"]; description: string; path: string }[];
+  teams: { id: string; name: string; members: string[] }[];
+}
 export type HostToStudio =
   | { type: "init"; locale: string; hasWorkspace: boolean }
   | { type: "state"; agents: StudioAgent[]; teams: TeamPreset[]; builtins: string[] }
   | { type: "saved"; path: string }
   | { type: "error"; message: string }
+  | { type: "focus"; focus: StudioFocus }
   | ThemeMessage;
 export type StudioToHost =
   | { type: "ready" }
@@ -504,6 +512,7 @@ export interface SidebarState {
   loading: boolean;
   locale: string;
   tools?: ToolsState;
+  studio?: StudioSummary;
 }
 
 export type HostToSidebar =
@@ -530,7 +539,8 @@ export type SidebarToHost =
   | { type: "installTerminal" }
   | { type: "searchSessions"; query: string }
   | { type: "remoteControl"; action: "start" | "stop" }
-  | { type: "openStudio" }
+  | { type: "openStudio"; focus?: StudioFocus }
+  | { type: "runTeam"; teamId: string }
   | { type: "replaySession"; sessionId: string; title: string }
   | { type: "openSettings" }
   | { type: "installHelp" }

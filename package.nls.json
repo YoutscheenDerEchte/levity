@@ -49,5 +49,15 @@
   "cfg.watchdog": "Watch subagents and warn when one keeps repeating the same step, makes no progress for 10 minutes or uses tokens very fast.",
   "cfg.highlightAgentChanges": "Mark lines that agy changed in the editor gutter (until you change the file).",
   "cfg.fixWithAgy": "Offer **Fix with agy** in the light bulb menu of errors and warnings.",
-  "cfg.defaultThinking": "Thinking level for new sessions – including sessions Levity starts for you (team presets, \"Fix with agy\", \"Try in a new chat\"). Empty: agy's default. Ignored if the model has no such level."
+  "cfg.defaultThinking": "Thinking level for new sessions – including sessions Levity starts for you (team presets, \"Fix with agy\", \"Try in a new chat\"). Empty: agy's default. Ignored if the model has no such level.",
+  "view.project": "Project",
+  "cmd.projectRefresh": "Refresh Project View",
+  "cmd.projectRunTeam": "Run Team",
+  "cmd.projectEdit": "Edit in Agent Studio",
+  "cmd.projectOpenChat": "Open Chat",
+  "cmd.projectReplay": "Swarm Replay",
+  "cmd.projectRevealBrain": "Reveal Brain Folder",
+  "cmd.projectDeleteSession": "Delete Session",
+  "cmd.projectOpenTranscript": "Open Readable Log",
+  "cmd.projectCreateRules": "Create AGENTS.md"
 }

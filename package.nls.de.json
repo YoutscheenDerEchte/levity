@@ -49,5 +49,15 @@
   "cfg.watchdog": "Unteragenten überwachen und warnen, wenn einer denselben Schritt wiederholt, 10 Minuten nicht weiterkommt oder sehr schnell Tokens verbraucht.",
   "cfg.highlightAgentChanges": "Von agy geänderte Zeilen am Editorrand markieren (bis Sie die Datei ändern).",
   "cfg.fixWithAgy": "**Mit agy beheben** im Glühbirnen-Menü von Fehlern und Warnungen anbieten.",
-  "cfg.defaultThinking": "Denkstufe für neue Sitzungen – auch für Sitzungen, die Levity für Sie startet (Team-Vorlagen, „Mit agy beheben“, „In neuem Chat ausprobieren“). Leer: agy-Voreinstellung. Wird ignoriert, wenn das Modell diese Stufe nicht hat."
+  "cfg.defaultThinking": "Denkstufe für neue Sitzungen – auch für Sitzungen, die Levity für Sie startet (Team-Vorlagen, „Mit agy beheben“, „In neuem Chat ausprobieren“). Leer: agy-Voreinstellung. Wird ignoriert, wenn das Modell diese Stufe nicht hat.",
+  "view.project": "Projekt",
+  "cmd.projectRefresh": "Projektansicht aktualisieren",
+  "cmd.projectRunTeam": "Team starten",
+  "cmd.projectEdit": "Im Agent Studio bearbeiten",
+  "cmd.projectOpenChat": "Chat öffnen",
+  "cmd.projectReplay": "Schwarm-Replay",
+  "cmd.projectRevealBrain": "Gehirn-Ordner anzeigen",
+  "cmd.projectDeleteSession": "Sitzung löschen",
+  "cmd.projectOpenTranscript": "Lesbares Protokoll öffnen",
+  "cmd.projectCreateRules": "AGENTS.md anlegen"
 }

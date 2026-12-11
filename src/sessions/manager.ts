@@ -33,6 +33,7 @@ import { checkModelQuota } from "../shared/quota";
 import { provisionalTitle } from "../shared/title";
 import { issueUrl } from "../util/issue";
 import * as os from "node:os";
+import * as path from "node:path";
 import { TurnMeter } from "../features/turnMeter";
 import { QuotaQueue } from "../features/quotaQueue";
 import { Watchdog } from "../agents/watchdog";
@@ -40,12 +41,12 @@ import { AgentMarks, fixPrompt } from "../editor/agentMarks";
 import type { RecordedChange } from "../editor/changes";
 import { buildReplay } from "../agents/replay";
 import { ReplayPanel } from "../views/replayPanel";
-import { StudioPanel } from "../views/studioPanel";
-import { teamPrompt } from "../agents/studio";
+import { DEFAULT_TEAMS, StudioPanel, TEAMS_KEY } from "../views/studioPanel";
+import { listStudioAgents, teamPrompt } from "../agents/studio";
 import { searchSessions, type SearchHit } from "./search";
 import { parseRemoteStatus, runRemote } from "../agy/remote";
 import { eligibilityIssue } from "../shared/eligibility";
-import type { RemoteControlInfo, TeamPreset, WatchAlert } from "../shared/protocol";
+import type { RemoteControlInfo, StudioFocus, StudioSummary, TeamPreset, WatchAlert } from "../shared/protocol";
 
 const MIN_AGY = "1.5.0";
 const USAGE_INTERVAL_MS = 5 * 60 * 1000;
@@ -88,6 +89,10 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
   private replaced = new Map<string, Map<string, { id: string; model: string }>>(); // je Sitzung: alt → neu
   private readonly changed = new vscode.EventEmitter<void>();
   readonly onDidChange = this.changed.event;
+  /** Eigene Agenten und Team-Vorlagen (für Seitenleiste und Projektansicht); bei Dateiänderungen neu gelesen. */
+  private studioCache?: StudioSummary;
+  private readonly studioChanged = new vscode.EventEmitter<void>();
+  readonly onDidChangeStudio = this.studioChanged.event;
   private readonly editorCtx = new EditorContextTracker();
   private tools?: ToolsState;
   private timers = new Set<NodeJS.Timeout>();
@@ -124,6 +129,17 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
       void this.checkSetup(true); // Terminal geschlossen → sofort prüfen, danach nicht weiter warten
     }));
     this.onDidChange(() => this.syncContext());
+    // Agenten-Dateien im Arbeitsbereich und global beobachten
+    const studioDirty = () => { this.studioCache = undefined; this.studioChanged.fire(); this.changed.fire(); };
+    for (const w of [
+      vscode.workspace.createFileSystemWatcher("**/{.agents,.agent,_agents,_agent}/agents/**/*.md"),
+      vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(path.join(os.homedir(), ".gemini", "config", "agents")), "**/*.md")),
+    ]) {
+      w.onDidCreate(studioDirty); w.onDidChange(studioDirty); w.onDidDelete(studioDirty);
+      context.subscriptions.push(w);
+    }
+    context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(studioDirty));
+    this.studioDirty = studioDirty;
     this.editorCtx.onDidChange((ctx) => { for (const p of this.panels) p.post({ type: "editorContext", ctx }); });
     context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((e) => {
       if (!e.affectsConfiguration("levity.accent")) return;
@@ -416,6 +432,7 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
     for (const w of this.watchers.values()) w.dispose();
     this.conn?.dispose();
     this.changed.dispose();
+    this.studioChanged.dispose();
   }
 
   private get workspaceCwd(): string | undefined {
@@ -948,10 +965,40 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
     }
   }
 
-  openStudio(): void {
+  private studioDirty: () => void = () => {};
+
+  teams(): TeamPreset[] {
+    return this.context.globalState.get<TeamPreset[]>(TEAMS_KEY) ?? DEFAULT_TEAMS;
+  }
+
+  studioSummary(): StudioSummary {
+    if (!this.studioCache) {
+      this.studioCache = {
+        agents: listStudioAgents(this.workspaceCwd).map((a) => ({ name: a.name, scope: a.scope, model: a.model, description: a.description, path: a.path ?? "" })),
+        teams: this.teams().map((t) => ({ id: t.id, name: t.name, members: t.members.map((m) => m.agent) })),
+      };
+    }
+    return this.studioCache;
+  }
+
+  /** Team aus der Seitenleiste oder Projektansicht starten: Auftrag abfragen, dann neuer Chat. */
+  async runTeamById(teamId: string): Promise<void> {
+    const team = this.teams().find((t) => t.id === teamId);
+    if (!team) return;
+    const task = await vscode.window.showInputBox({
+      title: vscode.l10n.t("Run team \"{0}\"", team.name),
+      prompt: vscode.l10n.t("What should the team work on? Members: {0}", team.members.map((m) => m.agent).join(", ")),
+      placeHolder: vscode.l10n.t("e.g. Review the changes in src/payments and suggest fixes"),
+      ignoreFocusOut: true,
+    });
+    if (task?.trim()) await this.runTeam(team, task);
+  }
+
+  openStudio(focus?: StudioFocus): void {
     StudioPanel.show(this.context.extensionUri, {
       workspace: () => this.workspaceCwd,
       context: this.context,
+      onChange: () => this.studioDirty(),
       theme: () => ({ type: "theme", ...this.accent() }),
       tryAgent: async (name) => {
         const panel = await this.newSession();
@@ -959,7 +1006,7 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
         panel.post({ type: "insertText", text: vscode.l10n.t("Use the \"{0}\" subagent to ", name) });
       },
       runTeam: (team, task) => this.runTeam(team, task),
-    });
+    }, focus);
   }
 
   private async runTeam(team: TeamPreset, task: string): Promise<void> {
@@ -1208,8 +1255,15 @@ export class SessionManager implements ChatPanelHost, vscode.Disposable {
       workspaceCwd: this.workspaceCwd ? pathKey(this.workspaceCwd) : undefined,
       loading: this.loading, locale: vscode.env.language,
       tools: this.tools,
+      studio: this.studioSummary(),
     };
   }
+
+  // Für die Projektansicht
+  get brainRoot(): string { return this.brain.root; }
+  get toolsState(): ToolsState | undefined { return this.tools; }
+  get workspaceFolder(): string | undefined { return this.workspaceCwd; }
+  sessionItems(): SessionListItem[] { return this.sidebarState().sessions; }
 
   /** Für die Statusleiste: aktuelle Kontingentdaten. */
   get usageGroups(): UsageGroup[] | undefined { return this.usage; }

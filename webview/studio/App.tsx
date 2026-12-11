@@ -1,6 +1,6 @@
 // Agent Studio: eigene Subagents per Formular statt Markdown, dazu Team-Vorlagen zum Starten mit einem Klick.
 import { useEffect, useState } from "react";
-import type { HostToStudio, StudioAgent, StudioToHost, SubagentModel, TeamMember, TeamPreset } from "../../src/shared/protocol";
+import type { HostToStudio, StudioAgent, StudioFocus, StudioToHost, SubagentModel, TeamMember, TeamPreset } from "../../src/shared/protocol";
 import { onHostMessage, post } from "../shared/vscode";
 import { setLocale, t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
@@ -30,12 +30,15 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [, setLang] = useState("en");
+  // Aus der Seitenleiste: bestimmten Agenten/Team zeigen oder gleich einen neuen anlegen
+  const [focus, setFocus] = useState<(StudioFocus & { n: number }) | null>(null);
 
   useEffect(() => {
     const off = onHostMessage<HostToStudio>((m) => {
       if (m.type === "init") { setLocale(m.locale); setLang(m.locale); setHasWs(m.hasWorkspace); }
       if (m.type === "state") { setAgents(m.agents); setTeams(m.teams); setBuiltins(m.builtins); }
       if (m.type === "error") { setError(m.message); setSaved(false); }
+      if (m.type === "focus") { setTab(m.focus.tab); setFocus({ ...m.focus, n: Date.now() }); }
       if (m.type === "saved") {
         setError(null); setSaved(true);
         setEdit((e) => (e ? { ...e, previousPath: m.path } : e));
@@ -45,6 +48,13 @@ export function App() {
     send({ type: "ready" });
     return off;
   }, []);
+
+  useEffect(() => {
+    if (!focus || focus.tab !== "agents") return;
+    if (focus.create) { setError(null); setEdit({ agent: blank(hasWs ? "workspace" : "global") }); setFocus(null); return; }
+    const x = agents.find((a) => a.path === focus.path);
+    if (x) { setError(null); setEdit({ agent: x, previousPath: x.path }); setFocus(null); }
+  }, [focus, agents, hasWs]);
 
   return (
     <div className="st">
@@ -58,7 +68,8 @@ export function App() {
       {error && <div className="st-error" role="alert"><Icon name="warn" size={13} /> {error}<button className="lv-btn" onClick={() => setError(null)}><Icon name="x" size={11} /></button></div>}
       {tab === "agents"
         ? <AgentsTab agents={agents} edit={edit} setEdit={(e) => { setError(null); setEdit(e); }} hasWs={hasWs} saved={saved} />
-        : <TeamsTab teams={teams} agentNames={[...builtins, ...agents.filter((a) => a.subagent).map((a) => a.name)]} />}
+        : <TeamsTab teams={teams} agentNames={[...builtins, ...agents.filter((a) => a.subagent).map((a) => a.name)]}
+            focus={focus?.tab === "teams" ? focus : null} onFocusDone={() => setFocus(null)} />}
     </div>
   );
 }
@@ -159,7 +170,9 @@ function AgentsTab({ agents, edit, setEdit, hasWs, saved }: {
   );
 }
 
-function TeamsTab({ teams, agentNames }: { teams: TeamPreset[]; agentNames: string[] }) {
+function TeamsTab({ teams, agentNames, focus, onFocusDone }: {
+  teams: TeamPreset[]; agentNames: string[]; focus: (StudioFocus & { n: number }) | null; onFocusDone: () => void;
+}) {
   const [selId, setSelId] = useState<string | null>(teams[0]?.id ?? null);
   const [draft, setDraft] = useState<TeamPreset | null>(null);
   const [task, setTask] = useState("");
@@ -169,14 +182,22 @@ function TeamsTab({ teams, agentNames }: { teams: TeamPreset[]; agentNames: stri
   const setMember = (i: number, patch: Partial<TeamMember>) => draft && setDraft({ ...draft, members: draft.members.map((m, k) => (k === i ? { ...m, ...patch } : m)) });
   const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(sel);
   const names = [...new Set([...agentNames, ...(draft?.members.map((m) => m.agent) ?? [])])];
+  const newTeam = () => {
+    const team: TeamPreset = { id: `t${Date.now().toString(36)}`, name: t("New team"), members: [{ agent: "self", model: "inherit", brief: "" }] };
+    saveAll([...teams, team]); setSelId(team.id);
+  };
+  useEffect(() => {
+    if (!focus) return;
+    if (focus.create) newTeam();
+    else if (focus.teamId && teams.some((x) => x.id === focus.teamId)) setSelId(focus.teamId);
+    else return;
+    onFocusDone();
+  }, [focus, teams]);
 
   return (
     <div className="st-split">
       <aside className="st-list">
-        <button className="lv-btn primary st-new" onClick={() => {
-          const team: TeamPreset = { id: `t${Date.now().toString(36)}`, name: t("New team"), members: [{ agent: "self", model: "inherit", brief: "" }] };
-          saveAll([...teams, team]); setSelId(team.id);
-        }}><Icon name="plus" size={12} /> {t("New team")}</button>
+        <button className="lv-btn primary st-new" onClick={newTeam}><Icon name="plus" size={12} /> {t("New team")}</button>
         {teams.map((x) => (
           <button key={x.id} className={`st-item ${x.id === selId ? "on" : ""}`} onClick={() => setSelId(x.id)}>
             <span className="st-item-name">{x.name}</span>

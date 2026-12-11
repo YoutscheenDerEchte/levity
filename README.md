@@ -28,7 +28,12 @@ Levity makes it visible:
 - **Quota receipt** after each answer: how much of the 5-hour and weekly quota it used, and which agent used the tokens.
   Optional budget per answer (`levity.answerBudget`).
 - **Agent Studio**: create custom subagents with a form instead of hand-written Markdown (model, tools, shell policy,
-  instructions), and save team presets you start with one click.
+  instructions), and save team presets. Your agents and teams have their own section in the sidebar:
+  **Run** starts a team right there, a click opens an agent or team in the Studio.
+- **Project view**: everything agy knows about the open folder in one tree – rules (`AGENTS.md`, `GEMINI.md`,
+  `.agents/rules`), agents and teams, skills and workflows, MCP servers, plugins and config files, the agy project with its
+  permissions, and every session with its brain folder: a readable log per agent and subagent, step outputs, scratch files
+  and uploads.
 
 Hover any agent – in the chat or on the map – to see its model, its brief and its definition, and to restart it with another model:
 
@@ -70,7 +75,7 @@ Hover any agent – in the chat or on the map – to see its model, its brief an
 
 ## Everything else
 
-- **Sidebar**: account and live quota (5-hour and weekly), searchable session list, MCP servers, plugins and schedules.
+- **Sidebar**: account and live quota (5-hour and weekly), searchable session list, agents & teams, MCP servers, plugins and schedules.
 - **Plugins & MCP servers**: browse agy's official and partner plugin catalogs (search, categories, recommendations
   for developers) and a curated list of proven MCP servers – install with one click (`/plugins`).
 - **Chat in an editor tab**: Markdown, thinking, tool calls, permission cards, plans, diffs in VS Code's diff view.

@@ -70,6 +70,11 @@
           "type": "webview",
           "id": "levity.sidebar",
           "name": "%view.sidebar%"
+        },
+        {
+          "id": "levity.project",
+          "name": "%view.project%",
+          "visibility": "collapsed"
         }
       ]
     },
@@ -189,7 +194,8 @@
       {
         "command": "levity.openStudio",
         "title": "%cmd.openStudio%",
-        "category": "Levity"
+        "category": "Levity",
+        "icon": "$(organization)"
       },
       {
         "command": "levity.fixWithAgy",
@@ -205,6 +211,58 @@
         "command": "levity.remoteControl",
         "title": "%cmd.remoteControl%",
         "category": "Levity"
+      },
+      {
+        "command": "levity.project.refresh",
+        "title": "%cmd.projectRefresh%",
+        "category": "Levity",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "levity.project.runTeam",
+        "title": "%cmd.projectRunTeam%",
+        "category": "Levity",
+        "icon": "$(play)"
+      },
+      {
+        "command": "levity.project.edit",
+        "title": "%cmd.projectEdit%",
+        "category": "Levity",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "levity.project.openChat",
+        "title": "%cmd.projectOpenChat%",
+        "category": "Levity",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "levity.project.replay",
+        "title": "%cmd.projectReplay%",
+        "category": "Levity",
+        "icon": "$(history)"
+      },
+      {
+        "command": "levity.project.revealBrain",
+        "title": "%cmd.projectRevealBrain%",
+        "category": "Levity",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "levity.project.deleteSession",
+        "title": "%cmd.projectDeleteSession%",
+        "category": "Levity",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "levity.project.openTranscript",
+        "title": "%cmd.projectOpenTranscript%",
+        "category": "Levity"
+      },
+      {
+        "command": "levity.project.createRules",
+        "title": "%cmd.projectCreateRules%",
+        "category": "Levity"
       }
     ],
     "menus": {
@@ -217,6 +275,16 @@
         {
           "command": "levity.refresh",
           "when": "view == levity.sidebar",
+          "group": "navigation@2"
+        },
+        {
+          "command": "levity.openStudio",
+          "when": "view == levity.project",
+          "group": "navigation@1"
+        },
+        {
+          "command": "levity.project.refresh",
+          "when": "view == levity.project",
           "group": "navigation@2"
         }
       ],
@@ -273,6 +341,80 @@
         {
           "command": "levity.fixWithAgy",
           "when": "false"
+        },
+        {
+          "command": "levity.project.runTeam",
+          "when": "false"
+        },
+        {
+          "command": "levity.project.edit",
+          "when": "false"
+        },
+        {
+          "command": "levity.project.openChat",
+          "when": "false"
+        },
+        {
+          "command": "levity.project.replay",
+          "when": "false"
+        },
+        {
+          "command": "levity.project.revealBrain",
+          "when": "false"
+        },
+        {
+          "command": "levity.project.deleteSession",
+          "when": "false"
+        },
+        {
+          "command": "levity.project.openTranscript",
+          "when": "false"
+        },
+        {
+          "command": "levity.project.createRules",
+          "when": "false"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "levity.project.runTeam",
+          "when": "view == levity.project && viewItem == team",
+          "group": "inline@1"
+        },
+        {
+          "command": "levity.project.edit",
+          "when": "view == levity.project && viewItem =~ /^(team|agent)$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "levity.project.openChat",
+          "when": "view == levity.project && viewItem == session",
+          "group": "inline@1"
+        },
+        {
+          "command": "levity.project.replay",
+          "when": "view == levity.project && viewItem == session",
+          "group": "inline@2"
+        },
+        {
+          "command": "levity.project.openChat",
+          "when": "view == levity.project && viewItem == session",
+          "group": "1_open@1"
+        },
+        {
+          "command": "levity.project.replay",
+          "when": "view == levity.project && viewItem == session",
+          "group": "1_open@2"
+        },
+        {
+          "command": "levity.project.revealBrain",
+          "when": "view == levity.project && viewItem == session",
+          "group": "2_files@1"
+        },
+        {
+          "command": "levity.project.deleteSession",
+          "when": "view == levity.project && viewItem == session",
+          "group": "9_delete@1"
         }
       ]
     },
