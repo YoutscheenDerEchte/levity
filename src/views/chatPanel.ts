@@ -7,6 +7,7 @@ import { webviewHtml } from "./webviewHtml";
 import { baseName, normalizeAgyPath, parseFileLink, pathKey } from "../util/paths";
 import type { DiffContentProvider } from "../editor/diff";
 import { ChangeTracker, canonicalPath, readSnapshot, restoreFile, type RecordedChange } from "../editor/changes";
+import { tr, uiLanguage } from "../l10n";
 
 const FILE_EXCLUDES = "**/{node_modules,.git,dist,out,build,.next,.venv,__pycache__}/**";
 
@@ -172,21 +173,21 @@ export class ChatPanel {
 
   private async undoChanges(setId: string, paths?: string[]): Promise<boolean> {
     const set = this.changeSets.get(setId);
-    if (!set) { void vscode.window.showInformationMessage(vscode.l10n.t("This change is too old to undo here.")); return false; }
+    if (!set) { void vscode.window.showInformationMessage(tr("This change is too old to undo here.")); return false; }
     const keys = paths ? paths.map(pathKey) : [...set.keys()];
     const recs = keys.map((k) => set.get(k)).filter((r): r is RecordedChange => !!r && r.before !== undefined);
     if (!recs.length) return false;
     // Seitdem erneut geändert? Dann ausdrücklich warnen.
     const changedSince = recs.filter((r) => readSnapshot(r.file) !== r.after).map((r) => baseName(r.file));
-    const ok = vscode.l10n.t("Undo");
+    const ok = tr("Undo");
     const detail = [
       recs.map((r) => `• ${vscode.workspace.asRelativePath(r.file, false)}`).join("\n"),
-      changedSince.length ? vscode.l10n.t("Changed again since then and will be overwritten: {0}", changedSince.join(", ")) : "",
+      changedSince.length ? tr("Changed again since then and will be overwritten: {0}", changedSince.join(", ")) : "",
     ].filter(Boolean).join("\n\n");
     const answer = await vscode.window.showWarningMessage(
       recs.length === 1
-        ? vscode.l10n.t("Undo the changes to {0}?", baseName(recs[0].file))
-        : vscode.l10n.t("Undo the changes to {0} files?", recs.length),
+        ? tr("Undo the changes to {0}?", baseName(recs[0].file))
+        : tr("Undo the changes to {0} files?", recs.length),
       { modal: true, detail }, ok);
     if (answer !== ok) return false;
     const done: string[] = [];
@@ -195,7 +196,7 @@ export class ChatPanel {
         restoreFile(r.file, r.before as string | null);
         done.push(r.file);
       } catch (e) {
-        void vscode.window.showErrorMessage(vscode.l10n.t("Could not restore {0}: {1}", baseName(r.file), String((e as Error)?.message ?? e)));
+        void vscode.window.showErrorMessage(tr("Could not restore {0}: {1}", baseName(r.file), String((e as Error)?.message ?? e)));
       }
     }
     if (done.length) this.post({ type: "changesUndone", setId, paths: done });
@@ -207,7 +208,7 @@ export class ChatPanel {
     const requestId = this.permissionSeq++;
     this.post({ type: "permission", requestId, toolCall, options });
     if (!this.panel.visible) this.panel.reveal(undefined, true);
-    if (!vscode.window.state.focused) this.host.notify(this, vscode.l10n.t("agy needs your permission in \"{0}\".", this.title));
+    if (!vscode.window.state.focused) this.host.notify(this, tr("agy needs your permission in \"{0}\".", this.title));
     const result = new Promise<PermissionResult>((resolve) => this.permissions.set(requestId, resolve));
     // Wie in Claude Code: Änderungen gleich nebeneinander zeigen, Entscheidung auch direkt im Editor
     const diffs = (toolCall.content ?? []).filter((c) => c.type === "diff") as { path: string; oldText?: string | null; newText: string }[];
@@ -243,10 +244,10 @@ export class ChatPanel {
   /** Befehlsprotokoll als Markdown-Dokument öffnen. */
   async showCommandLog(): Promise<void> {
     const md = commandLogMarkdown(this.title, [...this.commands.values()].sort((a, b) => a.at - b.at), {
-      heading: vscode.l10n.t("Command log"),
-      empty: vscode.l10n.t("No commands have run in this session yet."),
-      exit: vscode.l10n.t("exit code"),
-      failed: vscode.l10n.t("failed"),
+      heading: tr("Command log"),
+      empty: tr("No commands have run in this session yet."),
+      exit: tr("exit code"),
+      failed: tr("failed"),
     });
     const doc = await vscode.workspace.openTextDocument({ language: "markdown", content: md });
     await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, preview: true });
@@ -264,12 +265,12 @@ export class ChatPanel {
     const uri = await vscode.window.showSaveDialog({
       defaultUri: folder ? vscode.Uri.joinPath(folder, `${safe}.md`) : undefined,
       filters: { Markdown: ["md"] },
-      saveLabel: vscode.l10n.t("Export"),
+      saveLabel: tr("Export"),
     });
     if (!uri) return;
     await vscode.workspace.fs.writeFile(uri, Buffer.from(markdown, "utf8"));
-    const open = vscode.l10n.t("Open");
-    if (await vscode.window.showInformationMessage(vscode.l10n.t("Chat exported to {0}", vscode.workspace.asRelativePath(uri, false)), open) === open) {
+    const open = tr("Open");
+    if (await vscode.window.showInformationMessage(tr("Chat exported to {0}", vscode.workspace.asRelativePath(uri, false)), open) === open) {
       await vscode.window.showTextDocument(uri);
     }
   }
@@ -289,7 +290,7 @@ export class ChatPanel {
             sessionId: this.sessionId,
             title: this.title,
             configOptions: this.configOptions,
-            locale: vscode.env.language,
+            locale: uiLanguage(),
             resumed: this.resumed,
             workspace: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
           },
@@ -396,7 +397,7 @@ export class ChatPanel {
         editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter);
       }
     } catch {
-      void vscode.window.showWarningMessage(vscode.l10n.t("Could not open {0}", path));
+      void vscode.window.showWarningMessage(tr("Could not open {0}", path));
     }
   }
 

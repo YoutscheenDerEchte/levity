@@ -3,6 +3,7 @@
 import * as vscode from "vscode";
 import { changedLines } from "./lineChanges";
 import { pathKey } from "../util/paths";
+import { tr } from "../l10n";
 
 interface Mark { after: string; lines: number[]; title: string; at: number }
 
@@ -62,7 +63,7 @@ export class AgentMarks implements vscode.Disposable {
   private apply(editor: vscode.TextEditor): void {
     const m = this.enabled && editor.document.uri.scheme === "file" ? this.marks.get(pathKey(editor.document.uri.fsPath)) : undefined;
     if (!m || norm(editor.document.getText()) !== norm(m.after)) { editor.setDecorations(this.deco, []); return; }
-    const hover = new vscode.MarkdownString(vscode.l10n.t("Changed by agy in \"{0}\" · {1}", m.title, new Date(m.at).toLocaleTimeString()));
+    const hover = new vscode.MarkdownString(tr("Changed by agy in \"{0}\" · {1}", m.title, new Date(m.at).toLocaleTimeString()));
     editor.setDecorations(this.deco, m.lines.filter((l) => l < editor.document.lineCount)
       .map((l) => ({ range: new vscode.Range(l, 0, l, 0), hoverMessage: hover })));
   }
@@ -80,7 +81,7 @@ export class FixWithAgyProvider implements vscode.CodeActionProvider {
   provideCodeActions(doc: vscode.TextDocument, _range: vscode.Range, ctx: vscode.CodeActionContext): vscode.CodeAction[] {
     if (!vscode.workspace.getConfiguration("levity").get<boolean>("fixWithAgy", true)) return [];
     return ctx.diagnostics.slice(0, 3).map((d) => {
-      const title = ctx.diagnostics.length > 1 ? vscode.l10n.t("Fix with agy: {0}", d.message.split("\n")[0].slice(0, 60)) : vscode.l10n.t("Fix with agy");
+      const title = ctx.diagnostics.length > 1 ? tr("Fix with agy: {0}", d.message.split("\n")[0].slice(0, 60)) : tr("Fix with agy");
       const action = new vscode.CodeAction(title, vscode.CodeActionKind.QuickFix);
       action.command = { command: "levity.fixWithAgy", title, arguments: [doc.uri, d.range.start.line, d.message, d.source] };
       action.diagnostics = [d];

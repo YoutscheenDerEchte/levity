@@ -18,6 +18,7 @@ export default defineConfig({
         agents: "webview/agents/main.tsx",
         catalog: "webview/catalog/main.tsx",
         studio: "webview/studio/main.tsx",
+        project: "webview/project/main.tsx",
       },
       output: {
         entryFileNames: "[name].js",

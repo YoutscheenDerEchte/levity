@@ -9,7 +9,7 @@ import { Watchdog, detectLoop, isStalled } from "../src/agents/watchdog";
 import { eligibilityIssue } from "../src/shared/eligibility";
 import { changedLines } from "../src/editor/lineChanges";
 import { searchTranscript, snippetAround, searchSessions } from "../src/sessions/search";
-import { agentFromMarkdown, agentToMarkdown, listStudioAgents, teamPrompt, validateAgent } from "../src/agents/studio";
+import { agentFileContent, agentFromMarkdown, agentToMarkdown, listAgentResources, listStudioAgents, teamPrompt, validateAgent } from "../src/agents/studio";
 import { replayHtml, scrubber, stepLabel } from "../src/agents/replay";
 import type { AgentNode, StudioAgent, UsageGroup } from "../src/shared/protocol";
 
@@ -99,7 +99,8 @@ test("session search finds user and agent text with a snippet", () => {
 test("studio: definitions round-trip, validation and listing", () => {
   const a: StudioAgent = {
     name: "docs-writer", description: "Writes docs: README and guides", model: "flash", tools: ["read_file", "write_file"],
-    subagent: true, mainAgent: false, commandExecutionPolicy: "sandbox", body: "# System Prompt\nWrite clear docs.", scope: "workspace",
+    subagent: true, mainAgent: false, commandExecutionPolicy: "sandbox", inheritCustomizations: true, mcpServers: [], plugins: [], skills: [],
+    body: "# System Prompt\nWrite clear docs.", scope: "workspace",
   };
   const md = agentToMarkdown(a);
   assert.match(md, /^---\nname: docs-writer\ndescription: "Writes docs: README and guides"\nmodel: flash\ntools:\n {2}- read_file/);
@@ -115,6 +116,52 @@ test("studio: definitions round-trip, validation and listing", () => {
   fs.writeFileSync(path.join(ws, ".agents", "agents", "docs-writer.md"), md);
   fs.writeFileSync(path.join(ws, ".agents", "agents", "nested", "agent.md"), "---\ndescription: d\n---\nbody");
   assert.deepEqual(listStudioAgents(ws, home).map((x) => x.name), ["docs-writer", "nested"]);
+});
+
+test("studio: MCP-Server, Plugins und Skills je Agent – Pfade, Zugangsdaten, erhaltene Felder", () => {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), "lv-ws-"));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "lv-home-"));
+  const cfg = path.join(home, ".gemini", "config");
+  fs.mkdirSync(path.join(cfg, "plugins", "web-kit", "skills", "lint"), { recursive: true });
+  fs.writeFileSync(path.join(cfg, "plugins", "web-kit", "plugin.json"), JSON.stringify({ name: "web-kit", description: "Web" }));
+  fs.writeFileSync(path.join(cfg, "plugins", "web-kit", "skills", "lint", "SKILL.md"), "---\nname: lint\ndescription: Lints\n---\nx");
+  fs.mkdirSync(path.join(ws, ".agents", "skills", "deploy"), { recursive: true });
+  fs.writeFileSync(path.join(ws, ".agents", "skills", "deploy", "SKILL.md"), "---\ndescription: Deploys\n---\nx");
+  fs.writeFileSync(path.join(cfg, "mcp_config.json"), JSON.stringify({ mcpServers: {
+    gh: { command: "npx", args: ["-y", "gh-mcp"], env: { TOKEN: "secret" } },
+    docs: { serverUrl: "https://docs.example/mcp" },
+  } }));
+  const res = listAgentResources(ws, home);
+  assert.deepEqual(res.mcp.map((m) => [m.name, m.secrets]), [["docs", false], ["gh", true]]);
+  assert.deepEqual(res.plugins.map((p) => p.name), ["web-kit"]);
+  assert.deepEqual(res.skills.map((s) => [s.name, s.origin, s.plugin]), [["deploy", "workspace", undefined], ["lint", "plugin", "web-kit"]]);
+  assert.equal(JSON.stringify(res).includes("TOKEN"), false); // Zugangsdaten gehen nicht in die Oberfläche
+
+  // Bestehende Datei mit Feldern, die das Formular nicht kennt
+  const file = path.join(ws, ".agents", "agents", "rev.md");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, "---\nname: rev\ndescription: Reviews\nrules: [./r.md]\nhidden: true\nmcpServers:\n  - name: own\n    command: node\n    args: [own.js]\n---\nBody\n");
+  const a = agentFromMarkdown(fs.readFileSync(file, "utf8"), file, "workspace", ws, home);
+  assert.deepEqual(a.mcpServers, [{ name: "own", target: "node own.js", secrets: false }]);
+  const edited = { ...a, inheritCustomizations: false, mcpServers: [...a.mcpServers, res.mcp[1], res.mcp[0]],
+    skills: [res.skills[0].path, res.skills[1].path], plugins: [res.plugins[0].path] };
+  const md = agentFileContent(edited, file, file, ws, home);
+  assert.match(md, /inheritCustomizations: false/);
+  assert.match(md, /rules:\n {2}- \.\/r\.md/); // unbekannte Felder bleiben
+  assert.match(md, /hidden: true/);
+  assert.match(md, /- name: own\n {4}command: node/); // eigener Eintrag unverändert
+  assert.match(md, /command: npx[\s\S]*TOKEN: secret/); // aus mcp_config.json übernommen
+  assert.match(md, /type: http\n {4}url: https:\/\/docs\.example\/mcp/);
+  assert.match(md, /skills:\n {2}- \.\.\/skills\/deploy\n {2}- /); // im Arbeitsbereich relativ zur Datei
+  assert.ok(md.includes(path.join(cfg, "plugins", "web-kit").split(path.sep).join("/"))); // außerhalb: absolut
+  const back = agentFromMarkdown(md, file, "workspace", ws, home);
+  assert.deepEqual(back.skills, [res.skills[0].path, res.skills[1].path]);
+  assert.deepEqual(back.mcpServers.map((m) => m.name), ["own", "gh", "docs"]);
+  assert.equal(back.inheritCustomizations, false);
+  // Global gespeichert: Plugin relativ zu ~/.gemini/config/agents
+  const g = agentFileContent({ ...edited, scope: "global", skills: [], mcpServers: [] }, path.join(cfg, "agents", "rev.md"), file, ws, home);
+  assert.match(g, /plugins:\n {2}- \.\.\/plugins\/web-kit/);
+  assert.doesNotMatch(agentToMarkdown({ ...a, mcpServers: [] }), /inheritCustomizations|mcpServers/);
 });
 
 test("team prompt lists members with models and briefs", () => {

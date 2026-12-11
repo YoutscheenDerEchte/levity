@@ -28,9 +28,11 @@ Levity makes it visible:
 - **Quota receipt** after each answer: how much of the 5-hour and weekly quota it used, and which agent used the tokens.
   Optional budget per answer (`levity.answerBudget`).
 - **Agent Studio**: create custom subagents with a form instead of hand-written Markdown (model, tools, shell policy,
-  instructions), and save team presets. Your agents and teams have their own section in the sidebar:
-  **Run** starts a team right there, a click opens an agent or team in the Studio.
-- **Project view**: everything agy knows about the open folder in one tree – rules (`AGENTS.md`, `GEMINI.md`,
+  instructions) and give each agent its own MCP servers, plugins and skills. Build team presets in a form and on a
+  visual board side by side: members run in parallel or after each other, branch with "Then" / "In parallel", and
+  connections can be dragged, cut and re-wired like in a node editor. Your agents and teams have their own section in the
+  sidebar: **Run** starts a team right there, a click opens an agent or team in the Studio.
+- **Project page**: every session has a button that opens its project in a tab – rules (`AGENTS.md`, `GEMINI.md`,
   `.agents/rules`), agents and teams, skills and workflows, MCP servers, plugins and config files, the agy project with its
   permissions, and every session with its brain folder: a readable log per agent and subagent, step outputs, scratch files
   and uploads.
@@ -75,11 +77,15 @@ Hover any agent – in the chat or on the map – to see its model, its brief an
 
 ## Everything else
 
-- **Sidebar**: account and live quota (5-hour and weekly), searchable session list, agents & teams, MCP servers, plugins and schedules.
+- **Sidebar**: account and live quota (5-hour and weekly), searchable session list, agents & teams, MCP servers, plugins,
+  skills and schedules.
 - **Plugins & MCP servers**: browse agy's official and partner plugin catalogs (search, categories, recommendations
-  for developers) and a curated list of proven MCP servers – install with one click (`/plugins`).
+  for developers) and a curated list of proven MCP servers – install with one click (`/plugins`). **Add your own**:
+  any MCP server (URL or command, with headers or environment variables), plugin or skill from a URL, a GitHub address
+  or a folder.
 - **Chat in an editor tab**: Markdown, thinking, tool calls, permission cards, plans, diffs in VS Code's diff view.
-  Terminal output without agy's filler lines and with an exit-code badge; paths shown relative to the workspace.
+  Compact terminal blocks (folded when they succeed, exit-code badge, no filler lines); paths shown relative to the
+  workspace. The running prompt stays pinned at the top while the answer scrolls.
 - **Composer**: model, mode and thinking level; `@` files; the active file, selection and problems as context chips;
   paste or drop images; queued messages shown while agy works.
 - **Slash menu** with search and Tab completion: all agy commands plus Levity commands such as
@@ -93,12 +99,12 @@ Hover any agent – in the chat or on the map – to see its model, its brief an
 - **Context meter**: click it to compact the conversation (`/compact`); it turns orange from 80 %.
 - **Full-text session search**: the sidebar search also finds words in your prompts and agy's answers, with a snippet.
 - **Editor markers** for lines agy changed (gutter and scrollbar) and a **Fix with agy** quick fix on problems.
-- **Remote Control**: continue your agy sessions in the Antigravity app on your phone (`agy remote-control`), started and
-  stopped from the sidebar.
+- **Remote Control**: continue your agy sessions in the browser at [antigravity.google.com](https://antigravity.google.com) –
+  also on your phone – with the same Google account (`agy remote-control`). Started and stopped from the sidebar.
 - **Account help**: when Google rejects an account ("Eligibility check failed"), Levity explains why and links to the fix.
 - Export as Markdown, command log, prompt library, tokens per answer, notifications, accent colours,
   setup assistant for installing and signing in to agy.
-- English and German.
+- English, German, Spanish and Simplified Chinese – follows VS Code or set `levity.language`.
 
 ## Requirements
 
@@ -130,7 +136,8 @@ Levity only **reads** this folder; it never writes to it.
 - The only network access by Levity itself: when you open **Plugins & MCP servers**, it downloads agy's public
   plugin catalogs from `www.gstatic.com` (the same files `agy plugin install` uses). Nothing is sent along.
 - Your prompts go only to agy, which talks to Google's services under your account.
-- **Remote Control** is off until you start it; agy then connects this computer to your Google account's Antigravity app.
+- **Remote Control** is off until you start it. agy then runs a background service that connects this computer to
+  Antigravity Remote Control for your Google account, until you stop it or sign out of your computer.
 - A **replay export** is a local HTML file you save yourself. It contains the session's prompts and answers – check it before you share it.
 - Settings and saved prompts stay in VS Code's local storage.
 
@@ -160,6 +167,8 @@ npm run check:brain      # after an agy update: does agy's brain folder still lo
 | `levity.watchdog` | `true` | Warn about subagents that loop, stall or burn tokens fast |
 | `levity.highlightAgentChanges` | `true` | Mark lines agy changed in the editor gutter and scrollbar |
 | `levity.fixWithAgy` | `true` | Offer "Fix with agy" as a quick fix on problems |
+| `levity.language` | `auto` | Language of the Levity interface: auto (VS Code), en, de, es, zh-cn |
+| `levity.startAnimation` | `true` | Show the logo animation when the sidebar opens for the first time |
 
 ## Support
 

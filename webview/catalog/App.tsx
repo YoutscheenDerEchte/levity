@@ -4,6 +4,7 @@ import type { CatalogMcp, CatalogPlugin, CatalogTab, CatalogToHost, HostToCatalo
 import { onHostMessage, post } from "../shared/vscode";
 import { setLocale, t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
+import { CustomTab, type CustomResult } from "./Custom";
 
 const send = (m: CatalogToHost) => post(m);
 const ALL = "__all";
@@ -20,6 +21,8 @@ export function App() {
   const [query, setQuery] = useState("");
   const [cat, setCat] = useState(ALL);
   const [workspace, setWorkspace] = useState<string | undefined>();
+  const [result, setResult] = useState<CustomResult | undefined>();
+  const [picked, setPicked] = useState<{ purpose: "plugin" | "skill"; path: string } | undefined>();
 
   useEffect(() => {
     const off = onHostMessage<HostToCatalog>((m) => {
@@ -29,6 +32,8 @@ export function App() {
         setMcp(m.mcp); setErrors(m.errors); setLoading(m.loading); setWorkspace(m.workspace);
       }
       if (m.type === "installed") setInstalled(m);
+      if (m.type === "customResult") setResult({ kind: m.kind, ok: m.ok, message: m.message });
+      if (m.type === "picked") setPicked({ purpose: m.purpose, path: m.path });
     });
     send({ type: "ready" });
     return off;
@@ -61,11 +66,13 @@ export function App() {
       <div className="cat-tabs">
         <button className={`cat-tab ${tab === "plugins" ? "on" : ""}`} onClick={() => setTab("plugins")}><Icon name="bolt" size={12} /> {t("Plugins")}<span className="n">{plugins.length || ""}</span></button>
         <button className={`cat-tab ${tab === "mcp" ? "on" : ""}`} onClick={() => setTab("mcp")}><Icon name="plug" size={12} /> {t("MCP servers")}<span className="n">{mcp.length}</span></button>
+        <button className={`cat-tab ${tab === "custom" ? "on" : ""}`} onClick={() => setTab("custom")}><Icon name="plus" size={12} /> {t("Add your own")}</button>
       </div>
 
-      <div className="cat-tools">
+      {tab !== "custom" && <div className="cat-tools">
         <label className="cat-search"><Icon name="search" size={12} /><input value={query} placeholder={t("Search…")} onChange={(e) => setQuery(e.target.value)} autoFocus /></label>
-      </div>
+      </div>}
+      {tab === "custom" && <CustomTab busy={installed.busy} result={result} picked={picked} hasWorkspace={!!workspace} />}
 
       {tab === "plugins" && (
         <>

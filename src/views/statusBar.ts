@@ -2,6 +2,7 @@
 import * as vscode from "vscode";
 import type { SessionManager } from "../sessions/manager";
 import type { UsageGroup } from "../shared/protocol";
+import { tr, uiLanguage } from "../l10n";
 
 export function createStatusBar(manager: SessionManager): vscode.Disposable {
   const item = vscode.window.createStatusBarItem("levity.usage", vscode.StatusBarAlignment.Right, 100);
@@ -33,13 +34,13 @@ export function createStatusBar(manager: SessionManager): vscode.Disposable {
 
 function tooltip(groups: UsageGroup[]): vscode.MarkdownString {
   const md = new vscode.MarkdownString(undefined, true);
-  md.appendMarkdown(`**Levity** – ${vscode.l10n.t("remaining quota")}\n\n`);
+  md.appendMarkdown(`**Levity** – ${tr("remaining quota")}\n\n`);
   for (const g of groups) {
     md.appendMarkdown(`**${g.name}**\n\n`);
     for (const b of g.buckets) {
-      const label = b.window === "5h" ? vscode.l10n.t("5 hours") : b.window === "weekly" ? vscode.l10n.t("Weekly") : b.name;
+      const label = b.window === "5h" ? tr("5 hours") : b.window === "weekly" ? tr("Weekly") : b.name;
       const value = b.disabled ? "–" : `${Math.round(b.remainingFraction * 100)}%`;
-      const reset = b.resetTime && !b.disabled ? ` · ${new Date(b.resetTime).toLocaleString(vscode.env.language)}` : "";
+      const reset = b.resetTime && !b.disabled ? ` · ${new Date(b.resetTime).toLocaleString(uiLanguage())}` : "";
       md.appendMarkdown(`- ${label}: ${value}${reset}\n`);
     }
     md.appendMarkdown("\n");

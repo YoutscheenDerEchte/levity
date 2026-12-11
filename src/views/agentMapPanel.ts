@@ -3,6 +3,7 @@ import * as vscode from "vscode";
 import type { AgentMapToHost, AgentNode, HostToAgentMap, SubagentModel } from "../shared/protocol";
 import { isSubagentModel } from "../shared/restart";
 import { webviewHtml } from "./webviewHtml";
+import { tr, uiLanguage } from "../l10n";
 
 export class AgentMapPanel {
   readonly panel: vscode.WebviewPanel;
@@ -27,7 +28,7 @@ export class AgentMapPanel {
   }
 
   private tabTitle(): string {
-    return `${vscode.l10n.t("Agents")} · ${this.title}`;
+    return `${tr("Agents")} · ${this.title}`;
   }
 
   update(nodes: AgentNode[], title: string): void {
@@ -49,7 +50,7 @@ export class AgentMapPanel {
     switch (m.type) {
       case "ready":
         this.ready = true;
-        void this.panel.webview.postMessage({ type: "init", title: this.title, locale: vscode.env.language, workspace: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath } satisfies HostToAgentMap);
+        void this.panel.webview.postMessage({ type: "init", title: this.title, locale: uiLanguage(), workspace: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath } satisfies HostToAgentMap);
         if (this.pending) { void this.panel.webview.postMessage(this.pending); this.pending = undefined; }
         for (const x of this.extra.splice(0)) void this.panel.webview.postMessage(x);
         break;

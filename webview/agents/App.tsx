@@ -9,6 +9,10 @@ import { setLocale, t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
 import { AgentInfo, HoverInfo, StepRow, currentActivity, elapsed, stateLabel, stateTone, tokens, typeIcon, useNow } from "../shared/agentKit";
 import { DEFAULT_LAYOUT as L, edgePath, layoutTree } from "./layout";
+import { agentHue } from "../shared/TeamRun";
+
+/** Aktivität als Fließtext: Markdown-Zeichen stören auf der kleinen Karte. */
+const plain = (s: string) => s.replace(/\*\*|__|`/g, "").replace(/^#+\s*/gm, "");
 
 const send = (m: AgentMapToHost) => post(m);
 const PAD = 40;
@@ -40,6 +44,7 @@ export function App() {
   }, []);
 
   const lay = useMemo(() => layoutTree(nodes), [nodes]);
+  const hasKids = useMemo(() => new Set(lay.edges.map((e) => e.from)), [lay]);
   const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const anyRunning = nodes.some((n) => n.state === "running");
   const rootId = nodes.find((n) => n.parentId === null)?.id;
@@ -166,26 +171,25 @@ export function App() {
             const time = elapsed(n, now);
             return (
               <div key={n.id} className={`map-node ${n.state} ${n.parentId === null ? "root" : ""} ${selected === n.id ? "sel" : ""}`}
-                style={{ left: p.x, top: p.y, width: L.nodeW, height: L.nodeH }}
+                style={{ left: p.x, top: p.y, width: L.nodeW, height: L.nodeH, ["--tr-hue" as string]: String(agentHue(n.typeName)) }}
                 onClick={() => setSelected(selected === n.id ? null : n.id)}>
+                {n.parentId !== null && <span className="map-port in" aria-hidden="true" />}
                 <div className="map-node-head">
                   <HoverInfo node={n} onOpenFile={(path) => send({ type: "openDefinition", path })} rootId={rootId} onRestart={onRestart}>
-                    <Icon name={typeIcon(n.typeName)} size={14} />
+                    <span className="map-avatar"><Icon name={n.parentId === null ? "bot" : typeIcon(n.typeName)} size={12} /></span>
                     <span className="map-node-role">{n.parentId === null ? (n.role || t("Main agent")) : n.role}</span>
                   </HoverInfo>
-                  <span className={`lv-dot ${tone}`} title={stateLabel(n.state)} />
                 </div>
-                <div className="map-node-tags">
-                  <span className="lv-pill">{n.typeName}</span>
-                  {n.model && <span className="map-node-model" title={n.model}>{n.model}</span>}
+                <div className="map-node-act" title={currentActivity(n)}>{plain(currentActivity(n)) || <span className="lv-muted">{n.typeName}</span>}</div>
+                <div className="map-node-foot" title={`${n.stepCount} ${t("steps")}`}>
+                  <span className={`map-state ${tone}`}>{tone === "run" && <span className="lv-dot run" />}{stateLabel(n.state)}</span>
+                  {n.model && <span className="map-chip" title={n.model}>{n.model.replace(/^gemini-/i, "")}</span>}
+                  <span className="map-foot-meta">
+                    {time && <span>{time}</span>}
+                    {tok > 0 && <span>{tokens(tok)} tok</span>}
+                  </span>
                 </div>
-                <div className="map-node-act" title={currentActivity(n)}>{currentActivity(n) || stateLabel(n.state)}</div>
-                <div className="map-node-foot">
-                  <span>{stateLabel(n.state)}</span>
-                  {time && <span>· {time}</span>}
-                  {tok > 0 && <span>· {tokens(tok)} tok</span>}
-                  <span>· {n.stepCount} {t("steps")}</span>
-                </div>
+                {hasKids.has(n.id) && <span className="map-port out" aria-hidden="true" />}
               </div>
             );
           })}

@@ -2,11 +2,16 @@
 import * as vscode from "vscode";
 import type { CatalogTab, CatalogToHost, HostToCatalog } from "../shared/protocol";
 import { webviewHtml } from "./webviewHtml";
+import { tr, uiLanguage } from "../l10n";
 
 export interface CatalogHost {
   loadCatalog(force: boolean): Promise<void>;
   installPlugin(name: string, marketplace: string): Promise<void>;
   addCatalogMcp(name: string): Promise<void>;
+  addCustomMcp(name: string, target: string, headers: string[], env: string[]): Promise<void>;
+  installCustomPlugin(source: string): Promise<void>;
+  addSkill(source: string, scope: "workspace" | "global"): Promise<void>;
+  pickFolder(purpose: "plugin" | "skill"): Promise<void>;
   catalogSnapshot(): HostToCatalog[];
 }
 
@@ -17,7 +22,7 @@ export class CatalogPanel {
 
   constructor(extensionUri: vscode.Uri, private readonly host: CatalogHost, tab: CatalogTab | undefined, onDispose: () => void) {
     this.tab = tab;
-    this.panel = vscode.window.createWebviewPanel("levity.catalog", vscode.l10n.t("Levity: Plugins & MCP"), vscode.ViewColumn.Active, {
+    this.panel = vscode.window.createWebviewPanel("levity.catalog", tr("Levity: Plugins & MCP"), vscode.ViewColumn.Active, {
       enableScripts: true,
       retainContextWhenHidden: true,
       localResourceRoots: [vscode.Uri.joinPath(extensionUri, "dist", "webview")],
@@ -30,7 +35,7 @@ export class CatalogPanel {
 
   reveal(tab?: CatalogTab): void {
     this.panel.reveal();
-    if (tab && this.ready) this.post({ type: "init", locale: vscode.env.language, tab });
+    if (tab && this.ready) this.post({ type: "init", locale: uiLanguage(), tab });
   }
 
   post(msg: HostToCatalog): void {
@@ -41,13 +46,17 @@ export class CatalogPanel {
     switch (m.type) {
       case "ready":
         this.ready = true;
-        this.post({ type: "init", locale: vscode.env.language, tab: this.tab });
+        this.post({ type: "init", locale: uiLanguage(), tab: this.tab });
         for (const x of this.host.catalogSnapshot()) this.post(x);
         await this.host.loadCatalog(false);
         break;
       case "reload": await this.host.loadCatalog(true); break;
       case "installPlugin": await this.host.installPlugin(m.name, m.marketplace); break;
       case "addMcp": await this.host.addCatalogMcp(m.name); break;
+      case "addCustomMcp": await this.host.addCustomMcp(m.name, m.target, m.headers, m.env); break;
+      case "installCustomPlugin": await this.host.installCustomPlugin(m.source); break;
+      case "addSkill": await this.host.addSkill(m.source, m.scope); break;
+      case "pickFolder": await this.host.pickFolder(m.purpose); break;
       case "openSidebar": await vscode.commands.executeCommand("levity.sidebar.focus"); break;
       case "openLink":
         if (/^https:\/\//i.test(m.href)) await vscode.env.openExternal(vscode.Uri.parse(m.href));

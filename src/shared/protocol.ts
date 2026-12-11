@@ -1,4 +1,5 @@
 // Typisierte Nachrichten zwischen Extension-Host und den Webviews.
+import type { MemberLive } from "./team";
 // Wird von beiden Seiten importiert – nur Typen, kein Laufzeitcode mit vscode-Abhängigkeit.
 
 // ---------- ACP-Datentypen (so, wie agy 1.5.x sie sendet; siehe docs/acp-capabilities.md) ----------
@@ -149,6 +150,45 @@ export interface ReplayData {
 export type HostToReplay = { type: "replay"; data: ReplayData; canExport: boolean } | ThemeMessage;
 export type ReplayToHost = { type: "ready" } | { type: "export" } | { type: "openLink"; href: string };
 
+// ---------- Projektseite (siehe src/views/projectPanel.ts) ----------
+
+export interface ProjectFileInfo { label: string; path: string; scope: "project" | "global"; detail?: string }
+export interface ProjectSessionInfo { sessionId: string; title: string; updatedAt?: string; busy: boolean; open: boolean }
+export interface ProjectData {
+  folder: string; name: string; isWorkspace: boolean;
+  rules: ProjectFileInfo[]; skills: ProjectFileInfo[]; workflows: ProjectFileInfo[]; config: ProjectFileInfo[];
+  agents: StudioSummary["agents"]; teams: StudioSummary["teams"];
+  tools?: ToolsState;
+  agyProject?: { name: string; file: string; grants: { key: string; value: string }[] };
+  sessions: ProjectSessionInfo[];
+  /** Sitzung, von der aus die Seite geöffnet wurde (aufgeklappt und sichtbar). */
+  focus?: string;
+}
+export interface BrainInfo {
+  dir: string; exists: boolean;
+  agents: { id: string; parentId: string | null; role: string; typeName: string; model?: string; steps: number; tokens: number }[];
+  messages: number; steps: ProjectFileInfo[]; scratch: ProjectFileInfo[]; uploads: ProjectFileInfo[];
+}
+export type HostToProject =
+  | { type: "init"; locale: string }
+  | { type: "project"; data: ProjectData }
+  | { type: "brain"; sessionId: string; brain: BrainInfo }
+  | ThemeMessage;
+export type ProjectToHost =
+  | { type: "ready" }
+  | { type: "refresh" }
+  | { type: "openFile"; path: string }
+  | { type: "openLog"; sessionId: string; agentId: string; title: string; name: string }
+  | { type: "loadBrain"; sessionId: string }
+  | { type: "openSession"; sessionId: string; title: string }
+  | { type: "replay"; sessionId: string; title: string }
+  | { type: "revealBrain"; sessionId: string }
+  | { type: "openStudio"; focus?: StudioFocus }
+  | { type: "runTeam"; teamId: string; task?: string }
+  | { type: "createRules" }
+  | { type: "openFolder" }
+  | { type: "openCatalog" };
+
 // ---------- Agent Studio (siehe src/agents/studio.ts) ----------
 
 export interface StudioAgent {
@@ -159,25 +199,44 @@ export interface StudioAgent {
   subagent: boolean;
   mainAgent: boolean;
   commandExecutionPolicy: "sandbox" | "auto" | "eager" | "off";
+  /** false: nur die unten gewählten MCP-Server, Plugins und Skills (sonst zusätzlich zu Ihren eigenen). */
+  inheritCustomizations: boolean;
+  /** Eigene MCP-Server des Agenten – nur zur Anzeige; die Definition (mit Zugangsdaten) bleibt im Host. */
+  mcpServers: AgentMcpRef[];
+  /** Absolute Pfade (bzw. unverändert, wenn nicht auflösbar) – beim Speichern relativ zur Agentendatei. */
+  plugins: string[];
+  skills: string[];
   body: string;
   scope: "workspace" | "global";
   path?: string;
 }
-export interface TeamMember { agent: string; model: SubagentModel; brief: string }
+export interface AgentMcpRef { name: string; target: string; secrets: boolean }
+export interface AgentResource { path: string; name: string; origin: "workspace" | "global" | "plugin"; plugin?: string; description?: string }
+/** Zur Auswahl im Agenten-Formular: eingerichtete MCP-Server, installierte Plugins und Skills. */
+export interface AgentResources { mcp: AgentMcpRef[]; plugins: AgentResource[]; skills: AgentResource[] }
+/** Mitglied einer Team-Vorlage. `after`: IDs der Mitglieder, auf deren Ergebnis es aufbaut (startet danach). */
+export interface TeamMember { id?: string; agent: string; model: SubagentModel; brief: string; after?: string[] }
 export interface TeamPreset { id: string; name: string; members: TeamMember[] }
 /** Was das Studio beim Öffnen zeigen soll (aus der Seitenleiste oder der Projektansicht). */
 export interface StudioFocus { tab: "agents" | "teams"; path?: string; teamId?: string; create?: boolean }
 /** Kurzfassung für den Abschnitt „Agenten“ in der Seitenleiste. */
+/** Laufendes (oder gerade beendetes) Team in einem Chat – für die Live-Ansicht der Team-Leinwand. */
+export interface TeamLiveInfo {
+  teamId: string; sessionId: string; title: string; startedAt: string;
+  leadBusy: boolean; closed: boolean;
+  members: MemberLive[];
+}
 export interface StudioSummary {
   agents: { name: string; scope: StudioAgent["scope"]; model: StudioAgent["model"]; description: string; path: string }[];
-  teams: { id: string; name: string; members: string[] }[];
+  teams: { id: string; name: string; members: string[]; crew: TeamMember[] }[];
 }
 export type HostToStudio =
   | { type: "init"; locale: string; hasWorkspace: boolean }
-  | { type: "state"; agents: StudioAgent[]; teams: TeamPreset[]; builtins: string[] }
+  | { type: "state"; agents: StudioAgent[]; teams: TeamPreset[]; builtins: string[]; resources: AgentResources }
   | { type: "saved"; path: string }
   | { type: "error"; message: string }
   | { type: "focus"; focus: StudioFocus }
+  | { type: "teamLive"; lives: TeamLiveInfo[] }
   | ThemeMessage;
 export type StudioToHost =
   | { type: "ready" }
@@ -186,7 +245,10 @@ export type StudioToHost =
   | { type: "openFile"; path: string }
   | { type: "tryAgent"; name: string }
   | { type: "saveTeams"; teams: TeamPreset[] }
-  | { type: "runTeam"; teamId: string; task: string };
+  | { type: "runTeam"; teamId: string; task: string }
+  | { type: "openChat"; sessionId: string; title: string }
+  | { type: "openAgentMap"; sessionId: string }
+  | { type: "dismissLive"; teamId: string };
 
 /** Ob die Agenten-Ansichten (aus dem undokumentierten brain-Ordner) mit dieser agy-Version funktionieren. */
 export interface AgentSupport {
@@ -476,22 +538,31 @@ export type HostToCatalog =
   | { type: "init"; locale: string; tab?: CatalogTab }
   | { type: "catalog"; plugins: CatalogPlugin[]; mcp: CatalogMcp[]; errors: string[]; loading: boolean; workspace?: string }
   | { type: "installed"; plugins: string[]; mcp: string[]; busy?: string }
+  | { type: "picked"; purpose: "plugin" | "skill"; path: string }
+  | { type: "customResult"; kind: CustomKind; ok: boolean; message: string }
   | ThemeMessage;
 
-export type CatalogTab = "plugins" | "mcp";
+export type CatalogTab = "plugins" | "mcp" | "custom";
+export type CustomKind = "mcp" | "plugin" | "skill";
 
 export type CatalogToHost =
   | { type: "ready" }
   | { type: "reload" }
   | { type: "installPlugin"; name: string; marketplace: string }
   | { type: "addMcp"; name: string }
+  | { type: "addCustomMcp"; name: string; target: string; headers: string[]; env: string[] }
+  | { type: "installCustomPlugin"; source: string }
+  | { type: "addSkill"; source: string; scope: "workspace" | "global" }
+  | { type: "pickFolder"; purpose: "plugin" | "skill" }
   | { type: "openLink"; href: string }
   | { type: "openSidebar" };
 
+export interface SkillInfo { name: string; description?: string; /** Pfad der SKILL.md */ path: string; scope: "workspace" | "global" }
 export interface ToolsState {
   mcp: McpServerInfo[];
   plugins: PluginInfo[];
   schedules: ScheduleInfo[];
+  skills?: SkillInfo[];
   pluginsError?: string;
   busy?: string; // Name des Eintrags, an dem gerade gearbeitet wird
 }
@@ -517,6 +588,8 @@ export interface SidebarState {
 
 export type HostToSidebar =
   | { type: "state"; state: SidebarState }
+  /** Startanimation (einmal pro Fensterstart). */
+  | { type: "splash" }
   | { type: "searchResults"; query: string; hits: { sessionId: string; snippet: string }[] }
   | ThemeMessage;
 
@@ -540,7 +613,9 @@ export type SidebarToHost =
   | { type: "searchSessions"; query: string }
   | { type: "remoteControl"; action: "start" | "stop" }
   | { type: "openStudio"; focus?: StudioFocus }
-  | { type: "runTeam"; teamId: string }
+  | { type: "runTeam"; teamId: string; task?: string }
+  | { type: "openProject"; sessionId?: string; cwd?: string }
+  | { type: "toolAdd" }
   | { type: "replaySession"; sessionId: string; title: string }
   | { type: "openSettings" }
   | { type: "installHelp" }
@@ -559,4 +634,6 @@ export type SidebarToHost =
   | { type: "scheduleNew" }
   | { type: "scheduleOpen"; path: string }
   | { type: "scheduleRemove"; id: string; name: string }
+  | { type: "skillOpen"; path: string }
+  | { type: "skillRemove"; path: string; name: string }
   | { type: "whatsNew" };

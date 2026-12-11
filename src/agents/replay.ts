@@ -82,7 +82,8 @@ export function buildReplay(root: string, sessionId: string, opts: { title: stri
 }
 
 /** Eigenständige HTML-Datei: Replay-Oberfläche + Daten, ohne Netzwerkzugriffe. */
-export function replayHtml(data: ReplayData, js: string, css: string, themeVars: string): string {
+/** `i18n` = Skript mit der Übersetzungstabelle (siehe i18nScript), leer = Englisch. */
+export function replayHtml(data: ReplayData, js: string, css: string, themeVars: string, i18n = ""): string {
   const json = JSON.stringify(data).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
   const safeJs = js.replace(/<\/script/gi, "<\\/script");
   const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -98,7 +99,7 @@ export function replayHtml(data: ReplayData, js: string, css: string, themeVars:
 </head>
 <body>
 <div id="root"></div>
-<script>window.__LEVITY_REPLAY__=${json};window.acquireVsCodeApi=function(){return{postMessage:function(){},getState:function(){},setState:function(){}}};</script>
+<script>${i18n.replace(/<\/script/gi, "<\\/script")}window.__LEVITY_REPLAY__=${json};window.acquireVsCodeApi=function(){return{postMessage:function(){},getState:function(){},setState:function(){}}};</script>
 <script>${safeJs}</script>
 </body>
 </html>

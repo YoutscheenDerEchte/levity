@@ -1,4 +1,6 @@
 @import "../shared/base.css";
+@import "../shared/teamRun.css";
+@import "./canvas.css";
 
 html, body, #root { height: 100%; margin: 0; }
 .st { display: flex; flex-direction: column; height: 100%; background: var(--lv-bg); }
@@ -56,3 +58,19 @@ html, body, #root { height: 100%; margin: 0; }
 @media (max-width: 720px) { .st-row2 { grid-template-columns: 1fr; } .st-member { grid-template-columns: 1fr 1fr; } .st-list { width: 200px; } }
 .st .lv-btn:disabled { opacity: .45; cursor: default; }
 .st-form label > span .lv-muted, .st-field > span .lv-muted { font-weight: 400; }
+
+/* Agenten-Formular: MCP-Server, Plugins und Skills */
+.st-access { border: 1px solid var(--lv-border); border-radius: 8px; padding: 0 12px; font-size: 12px; }
+.st-access[open] { padding-bottom: 12px; }
+.st-access > summary { cursor: pointer; padding: 9px 0; font-weight: 600; display: flex; align-items: center; gap: 6px; list-style: none; }
+.st-access > summary::-webkit-details-marker { display: none; }
+.st-access > summary::after { content: "›"; margin-left: auto; color: var(--lv-muted); transition: transform .12s; font-size: 14px; }
+.st-access[open] > summary::after { transform: rotate(90deg); }
+.st-access-sum { font-weight: 400; }
+.st-access-hint { margin: 6px 0 2px; font-size: 11.5px; font-weight: 400; display: flex; align-items: center; gap: 5px; }
+.st-access-group { display: grid; grid-template-columns: 92px 1fr; gap: 8px; align-items: start; margin-top: 10px; }
+.st-access-label { font-weight: 600; font-size: 11.5px; padding-top: 3px; }
+.st-access-empty { font-size: 11.5px; padding-top: 3px; }
+.st-chip-plain { font-family: inherit; }
+.st-access-warn { margin: 10px 0 0; font-size: 11.5px; color: var(--lv-warn); display: flex; gap: 6px; align-items: flex-start; line-height: 1.4; }
+.st-access-warn svg { flex: none; margin-top: 2px; }

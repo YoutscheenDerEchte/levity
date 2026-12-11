@@ -9,12 +9,12 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { AgentNode, AgentStep } from "../shared/protocol";
+import type { AgentNode, AgentStep, ProjectFileInfo } from "../shared/protocol";
 import { normalizeAgyPath, pathKey } from "../util/paths";
 import { readSubagents, type SubagentRecord } from "./brain";
 import { stepLabel } from "./replay";
 
-export interface ProjectFile { label: string; path: string; scope: "project" | "global"; detail?: string }
+export type ProjectFile = ProjectFileInfo;
 export interface Customizations { rules: ProjectFile[]; skills: ProjectFile[]; workflows: ProjectFile[]; config: ProjectFile[] }
 
 const ROOT_NAMES = [".agents", ".agent", "_agents", "_agent"];

@@ -51,14 +51,21 @@ export function ToolBlock({ call, startedAt, endedAt, permission }: { call: Tool
   const exitCode = cmd?.exitCode;
   const ds = diffs(call);
   const showIn = !!inp && call.kind !== "edit" && call.kind !== "read" && inp !== detail;
-  const outLines = out?.split("\n") ?? [];
-  const truncated = !expanded && outLines.length > 6;
+  const outLines = out?.replace(/\n+$/, "").split("\n") ?? [];
+  const failed = status === "failed" || (exitCode !== undefined && exitCode !== 0);
+  const running = status === "in_progress" || status === "pending";
+  // Kompakt: erfolgreiche Befehle eingeklappt, laufende zeigen die letzten Zeilen, Fehler die ersten
+  const [open, setOpen] = useState<boolean | null>(null);
+  const shown = open ?? (failed || running || call.kind !== "execute");
+  const PREVIEW = 4;
+  const preview = expanded || outLines.length <= PREVIEW ? outLines : running ? outLines.slice(-PREVIEW) : outLines.slice(0, PREVIEW);
+  const hasIo = showIn || !!out || (call.kind === "execute" && !!inp && inp !== detail);
 
   return (
     <div className="tl-row">
       <Bullet tone={tone as any} />
       <div className="tl-body">
-        <div className="tool-head">
+        <div className={`tool-head ${hasIo ? "can-open" : ""}`} onClick={hasIo ? () => setOpen(!shown) : undefined}>
           <Icon name={icon} size={13} />
           <span className="tool-label">{label}</span>
           <span className="tool-detail lv-mono" title={full}>{detail}</span>
@@ -73,15 +80,17 @@ export function ToolBlock({ call, startedAt, endedAt, permission }: { call: Tool
               {exitCode === 0 ? "✓" : "✗"} {exitCode}
             </span>
           )}
+          {hasIo && !shown && !!outLines.length && out && <span className="tool-lines">{outLines.length} {t(outLines.length === 1 ? "line" : "lines")}</span>}
+          {hasIo && <span className={`tool-chev ${shown ? "open" : ""}`}><Icon name="chev-right" size={11} /></span>}
           {endedAt && <span className="tool-time">{duration(endedAt - startedAt)}</span>}
         </div>
-        {(showIn || out || (call.kind === "execute" && inp)) && (
+        {hasIo && shown && (
           <div className="io">
             {call.kind === "execute" && inp && inp !== detail && <IoRow tag="IN" text={inp} />}
             {showIn && call.kind !== "execute" && <IoRow tag="IN" text={inp!} />}
             {out && (
-              <IoRow tag="OUT" text={truncated ? outLines.slice(0, 6).join("\n") : out} error={status === "failed" || (exitCode !== undefined && exitCode !== 0)}
-                more={outLines.length > 6 ? (expanded ? "−" : `+${outLines.length - 6}`) : undefined}
+              <IoRow tag="OUT" text={preview.join("\n")} error={failed}
+                more={outLines.length > PREVIEW ? (expanded ? "−" : `+${outLines.length - PREVIEW}`) : undefined}
                 onMore={() => setExpanded(!expanded)} />
             )}
           </div>

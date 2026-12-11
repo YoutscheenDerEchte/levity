@@ -7,9 +7,9 @@ body { background: var(--lv-bg); overflow: hidden; }
 
 .chat { display: flex; flex-direction: column; height: 100vh; }
 .chat-scroll { flex: 1; overflow-y: auto; overflow-x: hidden; scroll-behavior: auto; }
-.chat-inner { max-width: 920px; margin: 0 auto; padding: 22px 28px 12px; display: flex; flex-direction: column; gap: 10px; }
-.chat-bottom { padding: 6px 28px 16px; }
-.chat-bottom > .composer { max-width: 920px; margin: 0 auto; }
+.chat-inner { max-width: 1320px; margin: 0 auto; padding: 14px 20px 10px; display: flex; flex-direction: column; gap: 6px; }
+.chat-bottom { padding: 4px 20px 12px; }
+.chat-bottom > .composer { max-width: 1320px; margin: 0 auto; }
 
 /* ---------- Leerer Zustand ---------- */
 .hero { text-align: center; margin: 12vh auto 0; max-width: 460px; animation: lv-fade-in .3s ease-out; }
@@ -28,12 +28,24 @@ body { background: var(--lv-bg); overflow: hidden; }
   border: 1px solid var(--lv-border);
   background: color-mix(in srgb, var(--vscode-input-background) 70%, transparent);
   border-radius: var(--lv-radius);
-  padding: 6px 12px;
-  margin-top: 10px;
+  padding: 5px 12px;
+  margin-top: 8px;
   animation: lv-fade-in .15s ease-out;
 }
 .msg-user .md p { margin: 2px 0; }
-.msg-agent { padding: 0 2px 0 26px; animation: lv-fade-in .15s ease-out; }
+.msg-agent { padding: 0 2px 0 20px; animation: lv-fade-in .15s ease-out; }
+
+/* Aktueller Prompt: beim Scrollen oben angeheftet, dann auf zwei Zeilen gekürzt */
+.pin-mark { height: 0; margin: 0 0 -6px; }
+.msg-user.pinned { position: sticky; top: 0; z-index: 6; background: var(--vscode-input-background, var(--lv-bg)); }
+.msg-user.pinned.stuck {
+  margin-top: 0; cursor: pointer; border-top-left-radius: 0; border-top-right-radius: 0;
+  border-color: color-mix(in srgb, var(--lv-brand) 45%, var(--lv-border));
+  box-shadow: 0 6px 14px -6px rgba(0, 0, 0, .45); animation: none;
+}
+.msg-user.pinned.stuck .md { max-height: 2.9em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
+.msg-user.pinned.stuck .msg-attach, .msg-user.pinned.stuck .goal-tag { display: none; }
+.msg-user.pinned.stuck::before { content: ""; position: absolute; left: -1px; top: 0; bottom: 0; width: 3px; background: var(--lv-logo-gradient); }
 
 /* ---------- Zeitleiste ---------- */
 .tl-row { display: flex; gap: 12px; align-items: flex-start; padding-left: 8px; animation: lv-fade-in .15s ease-out; }
@@ -50,10 +62,15 @@ body { background: var(--lv-bg); overflow: hidden; }
 .thought-toggle:hover { color: var(--lv-fg); }
 .thought-text { margin-top: 4px; padding-left: 10px; border-left: 2px solid var(--lv-border); color: var(--lv-muted); font-style: italic; }
 
-.tool-head { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.tool-head { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 12.5px; }
+.tool-head.can-open { cursor: pointer; }
+.tool-head.can-open:hover .tool-label { color: var(--lv-link); }
+.tool-chev { display: inline-flex; color: var(--lv-muted); transition: transform .12s; flex: none; }
+.tool-chev.open { transform: rotate(90deg); }
+.tool-lines { flex: none; font-size: 10.5px; color: var(--lv-muted); padding: 0 6px; border-radius: 999px; background: var(--lv-subtle-2); }
 .tool-head .lv-icon { color: var(--lv-muted); }
 .tool-label { font-weight: 600; flex: none; }
-.tool-detail { color: var(--lv-fg); opacity: .85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.tool-detail { color: var(--lv-fg); opacity: .85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-size: 11.5px !important; }
 .tool-badge {
   flex: none; display: inline-flex; align-items: center; gap: 3px; font-size: 10.5px; line-height: 1;
   padding: 2px 6px; border-radius: 999px; font-family: var(--lv-mono);
@@ -64,13 +81,13 @@ body { background: var(--lv-bg); overflow: hidden; }
 .tool-time { margin-left: auto; font-size: 11px; color: var(--lv-muted); flex: none; padding-left: 8px; }
 
 .io {
-  margin-top: 6px; border: 1px solid var(--lv-border); border-radius: 6px; overflow: hidden;
+  margin-top: 4px; border: 1px solid var(--lv-border); border-radius: 6px; overflow: hidden;
   background: var(--vscode-textCodeBlock-background, var(--lv-subtle));
 }
-.io-row { display: flex; gap: 10px; padding: 7px 10px; align-items: flex-start; position: relative; }
+.io-row { display: flex; gap: 8px; padding: 4px 8px; align-items: flex-start; position: relative; }
 .io-row + .io-row { border-top: 1px solid var(--lv-border); }
-.io-tag { font-size: 10px; font-weight: 700; letter-spacing: .06em; color: var(--lv-muted); padding-top: 2px; width: 26px; flex: none; }
-.io-text { margin: 0; white-space: pre-wrap; word-break: break-word; flex: 1; min-width: 0; max-height: 360px; overflow: auto; }
+.io-tag { font-size: 9px; font-weight: 700; letter-spacing: .06em; color: var(--lv-muted); padding-top: 2px; width: 24px; flex: none; }
+.io-text { margin: 0; white-space: pre-wrap; word-break: break-word; flex: 1; min-width: 0; max-height: 240px; overflow: auto; font-size: 11.5px !important; line-height: 1.4; }
 .io-row.err .io-text { color: var(--lv-err); }
 .io-more {
   position: absolute; right: 6px; bottom: 6px; border: 1px solid var(--lv-border); cursor: pointer;
@@ -247,7 +264,7 @@ body { background: var(--lv-bg); overflow: hidden; }
 .slash-desc { color: var(--lv-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 @media (max-width: 520px) {
-  .chat-inner { padding: 14px 12px 8px; }
+  .chat-inner { padding: 10px 10px 8px; }
   .chat-bottom { padding: 6px 10px 10px; }
   .msg-agent { padding-left: 4px; }
 }
@@ -279,7 +296,7 @@ body { background: var(--lv-bg); overflow: hidden; }
 .sub-map { align-self: flex-start; margin-top: 6px; font-size: 11.5px; display: inline-flex; gap: 5px; align-items: center; color: var(--lv-link); }
 
 .agents-indicator {
-  display: flex; align-items: center; gap: 7px; max-width: 920px; width: 100%; margin: 0 auto 6px;
+  display: flex; align-items: center; gap: 7px; max-width: 1320px; width: 100%; margin: 0 auto 6px;
   padding: 4px 10px; border: 1px solid var(--lv-border); border-radius: 999px;
   background: var(--lv-subtle); color: var(--lv-fg); font: inherit; font-size: 12px; cursor: pointer; text-align: left;
 }

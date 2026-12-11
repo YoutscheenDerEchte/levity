@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.0 – 2026-12-11
+
+- New: **languages** – Spanish and Simplified Chinese join English and German. Levity follows the VS Code display language, or pick one with `levity.language`.
+- New: **team builder** in the Agent Studio – the form and a visual board side by side. Members start right away or after other members ("Starts: right away / after ①"), and "Then" / "In parallel" build branches with one click. On the board, drag from a card's port to connect, drag a wire's end to re-wire or cut it, click a wire to delete it or insert a step, and click a port to add a follow-up.
+- New: **MCP servers, plugins and skills per agent** – in the Agent Studio, give a custom agent its own selection, either on top of yours or as the only ones it gets.
+- New: **Add your own** in the catalog – add any MCP server (URL or command, with headers or environment variables), install a plugin or add skills from a URL, a GitHub address or a folder. Skills are listed in the sidebar.
+- New: **project page** – every session in the sidebar has a button that opens its project in a tab (rules, agents and teams, skills, MCP and plugins, permissions, sessions and their brain folders). It replaces the project tree from 0.4.0.
+- Starting a team opens a proper dialog for the task, with the members and their order.
+- Compact chat: it uses more of the window width, successful terminal blocks are folded to one line, and the running prompt stays pinned at the top while the answer scrolls.
+- The agent map has the look of the team builder: dot grid, cards with a colour edge, ports, state chips and model.
+- All catalog cards share one look.
+- Calmer sidebar with a start animation: the Levity logo appears large when the sidebar first opens (`levity.startAnimation`). Action icons no longer cover session titles on hover.
+- Remote Control: starting, connecting and stopping work again, and the status is detected reliably. (The 0.3.0 entry said "in the Antigravity app on your phone" – it is the browser at antigravity.google.com, which also works on a phone.)
+
 ## 0.4.0 – 2026-12-11
 
 - New: **Agents & teams** section in the sidebar – start a team preset with one click (Levity asks for the task), open an agent or team straight in the Agent Studio, or create a new one.

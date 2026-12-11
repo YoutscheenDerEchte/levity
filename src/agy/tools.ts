@@ -82,10 +82,14 @@ export async function readPlugins(agyPath: string): Promise<PluginInfo[]> {
 }
 
 /** Befehlszeile für "MCP-Server hinzufügen": Name + Befehl oder URL (Leerzeichen trennen Argumente). */
-export function mcpAddArgs(name: string, commandOrUrl: string): string[] | undefined {
+export function mcpAddArgs(name: string, commandOrUrl: string, opts: { headers?: string[]; env?: string[] } = {}): string[] | undefined {
   const n = name.trim();
   const parts = commandOrUrl.trim().match(/"[^"]*"|\S+/g)?.map((s) => s.replace(/^"(.*)"$/, "$1")) ?? [];
   if (!/^[\w.-]+$/.test(n) || !parts.length) return undefined;
-  if (parts.length === 1 && /^https?:\/\//i.test(parts[0])) return ["mcp", "add", n, parts[0]];
-  return ["mcp", "add", n, "--", ...parts];
+  const http = parts.length === 1 && /^https?:\/\//i.test(parts[0]);
+  // Optionen müssen vor dem Namen stehen; Kopfzeilen nur für http, Umgebungsvariablen nur für Befehle
+  const flags = http
+    ? (opts.headers ?? []).map((h) => h.trim()).filter((h) => /^[^:\s]+:\s*\S/.test(h)).flatMap((h) => ["--header", h])
+    : (opts.env ?? []).map((e) => e.trim()).filter((e) => /^[A-Za-z_][\w]*=/.test(e)).flatMap((e) => ["--env", e]);
+  return http ? ["mcp", "add", ...flags, n, parts[0]] : ["mcp", "add", ...flags, n, "--", ...parts];
 }

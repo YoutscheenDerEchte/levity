@@ -3,6 +3,8 @@ import * as vscode from "vscode";
 import type { HostToSidebar, SidebarToHost } from "../shared/protocol";
 import type { SessionManager } from "../sessions/manager";
 import { webviewHtml } from "./webviewHtml";
+import { normalizeAgyPath } from "../util/paths";
+import { tr } from "../l10n";
 
 export const SPONSOR_URL = "https://ko-fi.com/levity_youtscheen";
 export const INSTALL_HELP_URL = "https://antigravity.google/docs/cli/install";
@@ -43,6 +45,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     switch (m.type) {
       case "ready":
         this.pushTheme();
+        if (!this.initialLoad && vscode.workspace.getConfiguration("levity").get<boolean>("startAnimation", true)) void this.view?.webview.postMessage({ type: "splash" } satisfies HostToSidebar);
         this.push();
         if (!this.initialLoad) { this.initialLoad = true; void this.manager.refreshAll(); }
         break;
@@ -65,7 +68,23 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       }
       case "remoteControl": await this.manager.remoteControl(m.action); break;
       case "openStudio": this.manager.openStudio(m.focus); break;
-      case "runTeam": await this.manager.runTeamById(m.teamId); break;
+      case "runTeam": await this.manager.runTeamById(m.teamId, m.task); break;
+      case "openProject": {
+        const folder = m.cwd ?? this.manager.workspaceFolder;
+        if (folder) this.manager.openProjectPage(normalizeAgyPath(folder), m.sessionId);
+        else void vscode.window.showInformationMessage(tr("This session has no project folder."));
+        break;
+      }
+      case "toolAdd": {
+        const items = [
+          { label: `$(add) ${tr("Add your own MCP server, plugin or skill")}`, run: async () => this.manager.openCatalog("custom") },
+          { label: `$(watch) ${tr("New schedule (agy guides you)")}`, run: () => this.manager.scheduleNew() },
+          { label: `$(star-empty) ${tr("Discover plugins & MCP servers")}`, run: async () => this.manager.openCatalog() },
+        ];
+        const pick = await vscode.window.showQuickPick(items, { title: "Levity – MCP & plugins" });
+        if (pick) await pick.run();
+        break;
+      }
       case "replaySession": await this.manager.replaySession(m.sessionId, m.title); break;
       case "openSettings": await vscode.commands.executeCommand("workbench.action.openSettings", "levity"); break;
       case "installHelp": await vscode.env.openExternal(vscode.Uri.parse(INSTALL_HELP_URL)); break;
@@ -73,11 +92,13 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       case "runUpdate": await this.manager.runUpdate(); break;
       case "copy":
         await vscode.env.clipboard.writeText(m.text);
-        void vscode.window.setStatusBarMessage(vscode.l10n.t("Copied to clipboard"), 2500);
+        void vscode.window.setStatusBarMessage(tr("Copied to clipboard"), 2500);
         break;
       case "sponsor": await vscode.env.openExternal(vscode.Uri.parse(SPONSOR_URL)); break;
       case "mcpToggle": await this.manager.mcpToggle(m.name, m.enable); break;
       case "mcpAdd": await this.manager.mcpAdd(); break;
+      case "skillOpen": await this.manager.skillOpen(m.path); break;
+      case "skillRemove": await this.manager.skillRemove(m.path, m.name); break;
       case "openCatalog": this.manager.openCatalog(m.tab); break;
       case "mcpRemove": await this.manager.mcpRemove(m.name); break;
       case "pluginToggle": await this.manager.pluginToggle(m.name, m.enable); break;

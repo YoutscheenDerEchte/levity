@@ -4,6 +4,7 @@
 import * as vscode from "vscode";
 import { baseName, normalizeAgyPath } from "../util/paths";
 import { reconstruct, type Edit } from "./fullDiff";
+import { tr } from "../l10n";
 
 export const DIFF_SCHEME = "levity-diff";
 /** Rechte Seite eines Vorschlags, über den noch entschieden wird (Knöpfe in der Titelleiste). */
@@ -70,7 +71,7 @@ export class DiffContentProvider implements vscode.TextDocumentContentProvider {
       const right = this.put(after, name, PROPOSED_SCHEME);
       this.proposals.set(right.toString(), { key, decide });
       await vscode.commands.executeCommand("vscode.diff", this.put(before, name), right,
-        vscode.l10n.t("{0} – agy's proposed change", name), { preview: false, viewColumn });
+        tr("{0} – agy's proposed change", name), { preview: false, viewColumn });
     }
   }
 
@@ -83,7 +84,7 @@ export class DiffContentProvider implements vscode.TextDocumentContentProvider {
     const right = this.put(after, name, APPLIED_SCHEME);
     this.applied.set(right.toString(), undo);
     await vscode.commands.executeCommand("vscode.diff", this.put(before ?? "", name), right,
-      vscode.l10n.t("{0} – changed by agy", name), { preview: false, preserveFocus: true, viewColumn });
+      tr("{0} – changed by agy", name), { preview: false, preserveFocus: true, viewColumn });
   }
 
   /** Knopf „Rückgängig“: Datei zurücksetzen und den Vergleich schließen. */

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { chatMarkdown, formatTokens } from "./exportMarkdown";
 import { duration } from "./toolSummary";
 import { buildSlashItems, resolveArg } from "./slash";
@@ -38,6 +38,8 @@ export function App() {
   const titleRef = useRef(state.title);
   titleRef.current = state.title;
   const scroller = useRef<HTMLDivElement>(null);
+  const pinMark = useRef<HTMLDivElement>(null);
+  const [pinStuck, setPinStuck] = useState(false);
   const stick = useRef(true);
 
   useEffect(() => {
@@ -76,6 +78,10 @@ export function App() {
     const el = scroller.current;
     if (!el) return;
     stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    // Aktueller Prompt: oben angeheftet, sobald er aus dem Bild scrollt (dann auf zwei Zeilen gekürzt)
+    const mark = pinMark.current;
+    const now = !!mark && mark.getBoundingClientRect().top < el.getBoundingClientRect().top - 4;
+    if (now !== pinStuck) setPinStuck(now);
   }
 
   const modelOption = state.configOptions.find((o) => o.id === "model" || o.category === "model");
@@ -190,6 +196,7 @@ export function App() {
   }
 
   const empty = state.items.every((i) => i.kind === "notice" && i.hint);
+  const pinnedId = state.items.findLast((i) => i.kind === "user" && !parseRestartPrompt(i.text))?.id;
   const starting = !state.sessionId && !state.items.some((i) => i.kind === "notice");
 
   return (
@@ -220,8 +227,13 @@ export function App() {
                   </div>
                 );
                 const goalBody = goalText(it.text);
+                const pinned = it.id === pinnedId;
                 return (
-                  <div key={it.id} className={`msg-user ${goalBody !== undefined ? "goal" : ""}`}>
+                  <Fragment key={it.id}>
+                  {pinned && <div ref={pinMark} className="pin-mark" aria-hidden="true" />}
+                  <div className={`msg-user ${goalBody !== undefined ? "goal" : ""} ${pinned ? "pinned" : ""} ${pinned && pinStuck ? "stuck" : ""}`}
+                    title={pinned && pinStuck ? t("Click to jump to the full prompt") : undefined}
+                    onClick={pinned && pinStuck ? () => pinMark.current?.scrollIntoView({ block: "start", behavior: "smooth" }) : undefined}>
                     {goalBody !== undefined && <div className="goal-tag"><Icon name="target" size={12} /> {t("Goal")}</div>}
                     <Markdown text={goalBody !== undefined ? goalBody : it.text} />
                     {(it.attachments?.length || it.images?.length) ? (
@@ -231,6 +243,7 @@ export function App() {
                       </div>
                     ) : null}
                   </div>
+                  </Fragment>
                 );
               }
               case "text": {

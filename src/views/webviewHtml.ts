@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import fs from "node:fs";
 import crypto from "node:crypto";
+import { i18nScript, uiLanguage } from "../l10n";
 
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -21,7 +22,7 @@ export function webviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri, e
     `img-src ${webview.cspSource} https: data:`,
   ].join("; ");
   return `<!DOCTYPE html>
-<html lang="${vscode.env.language}">
+<html lang="${uiLanguage()}">
 <head>
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
@@ -31,6 +32,7 @@ ${css ? `<link rel="stylesheet" href="${css}">` : ""}
 </head>
 <body>
 <div id="root"></div>
+<script nonce="${nonce}">${i18nScript()}</script>
 <script type="module" nonce="${nonce}" src="${script}"></script>
 </body>
 </html>`;

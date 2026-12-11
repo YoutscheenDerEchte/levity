@@ -2,9 +2,10 @@
 import * as vscode from "vscode";
 import fs from "node:fs";
 import path from "node:path";
-import type { HostToStudio, StudioAgent, StudioFocus, StudioToHost, TeamPreset, ThemeMessage } from "../shared/protocol";
-import { agentDir, agentToMarkdown, listStudioAgents, validateAgent } from "../agents/studio";
+import type { HostToStudio, StudioAgent, StudioFocus, StudioToHost, TeamLiveInfo, TeamPreset, ThemeMessage } from "../shared/protocol";
+import { agentDir, agentFileContent, listAgentResources, listStudioAgents, validateAgent } from "../agents/studio";
 import { webviewHtml } from "./webviewHtml";
+import { tr, uiLanguage } from "../l10n";
 
 export const TEAMS_KEY = "levity.teams";
 const BUILTINS = ["self", "research", "browser"];
@@ -33,6 +34,11 @@ export interface StudioDeps {
   theme: () => ThemeMessage;
   tryAgent: (name: string) => Promise<void>;
   runTeam: (team: TeamPreset, task: string) => Promise<void>;
+  /** Live-Stand gestarteter Teams (Team-Leinwand). */
+  lives: () => TeamLiveInfo[];
+  openChat: (sessionId: string, title: string) => Promise<void>;
+  openAgentMap: (sessionId: string) => void;
+  dismissLive: (teamId: string) => void;
 }
 
 export class StudioPanel {
@@ -40,6 +46,12 @@ export class StudioPanel {
   readonly panel: vscode.WebviewPanel;
   private ready = false;
   private pendingFocus?: StudioFocus;
+
+  /** Live-Stand an ein offenes Studio schicken. */
+  static live(lives: TeamLiveInfo[]): void {
+    const cur = StudioPanel.current;
+    if (cur?.ready) cur.post({ type: "teamLive", lives });
+  }
 
   static show(extensionUri: vscode.Uri, deps: StudioDeps, focus?: StudioFocus): void {
     const cur = StudioPanel.current;
@@ -53,7 +65,7 @@ export class StudioPanel {
   }
 
   private constructor(extensionUri: vscode.Uri, private readonly deps: StudioDeps) {
-    this.panel = vscode.window.createWebviewPanel("levity.studio", vscode.l10n.t("Agent Studio"), vscode.ViewColumn.Active, {
+    this.panel = vscode.window.createWebviewPanel("levity.studio", tr("Agent Studio"), vscode.ViewColumn.Active, {
       enableScripts: true,
       retainContextWhenHidden: true,
       localResourceRoots: [vscode.Uri.joinPath(extensionUri, "dist", "webview")],
@@ -72,7 +84,8 @@ export class StudioPanel {
   }
 
   private pushState(): void {
-    this.post({ type: "state", agents: listStudioAgents(this.deps.workspace()), teams: this.teams(), builtins: BUILTINS });
+    const ws = this.deps.workspace();
+    this.post({ type: "state", agents: listStudioAgents(ws), teams: this.teams(), builtins: BUILTINS, resources: listAgentResources(ws) });
   }
 
   private async onMessage(m: StudioToHost): Promise<void> {
@@ -80,9 +93,10 @@ export class StudioPanel {
       switch (m.type) {
         case "ready":
           this.post(this.deps.theme());
-          this.post({ type: "init", locale: vscode.env.language, hasWorkspace: !!this.deps.workspace() });
+          this.post({ type: "init", locale: uiLanguage(), hasWorkspace: !!this.deps.workspace() });
           this.pushState();
           this.ready = true;
+          this.post({ type: "teamLive", lives: this.deps.lives() });
           if (this.pendingFocus) { this.post({ type: "focus", focus: this.pendingFocus }); this.pendingFocus = undefined; }
           break;
         case "saveAgent": this.saveAgent(m.agent, m.previousPath); break;
@@ -99,6 +113,9 @@ export class StudioPanel {
           if (team && m.task.trim()) await this.deps.runTeam(team, m.task);
           break;
         }
+        case "openChat": await this.deps.openChat(m.sessionId, m.title); break;
+        case "openAgentMap": this.deps.openAgentMap(m.sessionId); break;
+        case "dismissLive": this.deps.dismissLive(m.teamId); break;
       }
     } catch (e) {
       this.post({ type: "error", message: String((e as Error)?.message ?? e) });
@@ -107,16 +124,16 @@ export class StudioPanel {
 
   private saveAgent(agent: StudioAgent, previousPath?: string): void {
     const problem = validateAgent(agent);
-    if (problem) { this.post({ type: "error", message: vscode.l10n.t(problem) }); return; }
+    if (problem) { this.post({ type: "error", message: tr(problem) }); return; }
     const dir = agentDir(agent.scope, this.deps.workspace());
-    if (!dir) { this.post({ type: "error", message: vscode.l10n.t("Open a folder to save agents in the workspace.") }); return; }
+    if (!dir) { this.post({ type: "error", message: tr("Open a folder to save agents in the workspace.") }); return; }
     // Bestehende Datei behalten, solange Name und Ort gleich bleiben (auch die Ordnerform <name>/agent.md)
     const same = previousPath && path.dirname(previousPath).startsWith(dir) &&
       (path.basename(previousPath, ".md") === agent.name || (path.basename(previousPath) === "agent.md" && path.basename(path.dirname(previousPath)) === agent.name));
     const target = same ? previousPath! : path.join(dir, `${agent.name}.md`);
-    if (!same && fs.existsSync(target)) { this.post({ type: "error", message: vscode.l10n.t("An agent named \"{0}\" already exists there.", agent.name) }); return; }
+    if (!same && fs.existsSync(target)) { this.post({ type: "error", message: tr("An agent named \"{0}\" already exists there.", agent.name) }); return; }
     fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, agentToMarkdown(agent), "utf8");
+    fs.writeFileSync(target, agentFileContent(agent, target, previousPath, this.deps.workspace()), "utf8");
     if (previousPath && !same && fs.existsSync(previousPath)) fs.unlinkSync(previousPath); // umbenannt oder verschoben
     this.post({ type: "saved", path: target });
     this.deps.onChange();
@@ -124,8 +141,8 @@ export class StudioPanel {
   }
 
   private async deleteAgent(file: string, name: string): Promise<void> {
-    const ok = vscode.l10n.t("Delete");
-    if (await vscode.window.showWarningMessage(vscode.l10n.t("Delete the agent \"{0}\"?", name), { modal: true, detail: file }, ok) !== ok) return;
+    const ok = tr("Delete");
+    if (await vscode.window.showWarningMessage(tr("Delete the agent \"{0}\"?", name), { modal: true, detail: file }, ok) !== ok) return;
     fs.unlinkSync(file);
     const dir = path.dirname(file);
     if (path.basename(file) === "agent.md" && fs.readdirSync(dir).length === 0) fs.rmdirSync(dir);

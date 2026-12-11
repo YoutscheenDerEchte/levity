@@ -16,14 +16,16 @@ html, body, #root { height: 100%; margin: 0; overflow: hidden; }
 
 .map-stage {
   position: relative; flex: 1; overflow: hidden; cursor: grab; touch-action: none;
-  background-image: radial-gradient(circle, color-mix(in srgb, var(--lv-fg) 12%, transparent) 1px, transparent 1.2px);
-  background-size: 22px 22px;
+  background-color: var(--lv-subtle);
+  background-image: radial-gradient(color-mix(in srgb, var(--lv-fg) 13%, transparent) 1px, transparent 1px);
+  background-size: 16px 16px;
 }
 .map-stage:active { cursor: grabbing; }
 .map-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .map-edges { position: absolute; left: 0; top: 0; pointer-events: none; }
-.map-edge { fill: none; stroke: color-mix(in srgb, var(--lv-fg) 28%, transparent); stroke-width: 1.5; }
-.map-edge.live { stroke: var(--lv-brand); stroke-dasharray: 6 5; animation: map-flow 0.9s linear infinite; }
+/* Gleiche Formensprache wie die Team-Leinwand im Agent Studio */
+.map-edge { fill: none; stroke: color-mix(in srgb, var(--lv-brand) 70%, transparent); stroke-width: 2; }
+.map-edge.live { stroke: var(--lv-brand-2); stroke-dasharray: 6 5; animation: map-flow 0.9s linear infinite; }
 @keyframes map-flow { to { stroke-dashoffset: -11; } }
 .map-pulse { fill: var(--lv-brand-2); filter: drop-shadow(0 0 4px var(--lv-brand-2)); }
 
@@ -33,24 +35,38 @@ html, body, #root { height: 100%; margin: 0; overflow: hidden; }
 }
 
 .map-node {
+  --tr-c: hsl(var(--tr-hue, 260) 70% 62%);
   position: absolute; box-sizing: border-box; display: flex; flex-direction: column; gap: 5px;
-  padding: 9px 11px; border-radius: 10px; cursor: pointer;
-  background: var(--vscode-editorWidget-background, var(--lv-side-bg));
-  border: 1px solid var(--lv-border); box-shadow: 0 2px 10px rgba(0, 0, 0, .18);
-  transition: border-color .15s, box-shadow .15s;
+  padding: 8px 11px 11px; border-radius: 9px; cursor: pointer;
+  background: var(--vscode-editorWidget-background, var(--lv-bg));
+  border: 1px solid color-mix(in srgb, var(--tr-c) 30%, var(--lv-border)); border-top: 3px solid var(--tr-c);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, .15); transition: border-color .12s, box-shadow .12s, transform .12s;
 }
-.map-node:hover { border-color: color-mix(in srgb, var(--lv-brand) 50%, var(--lv-border)); }
-.map-node.root { border-top: 2px solid var(--lv-brand); }
-.map-node.running { border-color: color-mix(in srgb, var(--lv-brand) 65%, var(--lv-border)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--lv-brand) 14%, transparent), 0 2px 10px rgba(0,0,0,.18); }
-.map-node.failed { border-color: color-mix(in srgb, var(--lv-err) 60%, var(--lv-border)); }
-.map-node.sel { outline: 2px solid var(--lv-accent); outline-offset: 1px; }
+.map-node:hover { border-color: var(--tr-c); box-shadow: 0 0 0 1px var(--tr-c), 0 6px 18px rgba(0, 0, 0, .22); }
+.map-node.root { --tr-c: var(--lv-brand); border-top-color: transparent; border-image: none; }
+.map-node.root::before { content: ""; position: absolute; left: -1px; right: -1px; top: -3px; height: 3px; border-radius: 9px 9px 0 0; background: var(--lv-logo-gradient); }
+.map-node.running { box-shadow: 0 0 0 2px color-mix(in srgb, var(--tr-c) 50%, transparent), 0 0 18px color-mix(in srgb, var(--tr-c) 35%, transparent); animation: map-glow 1.6s ease-in-out infinite; }
+.map-node.done { border-top-color: var(--lv-ok); }
+.map-node.failed { border-top-color: var(--lv-err); border-color: color-mix(in srgb, var(--lv-err) 50%, var(--lv-border)); }
+.map-node.idle { opacity: .8; }
+.map-node.sel { outline: 2px solid var(--lv-accent); outline-offset: 2px; }
+@keyframes map-glow { 50% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--tr-c) 30%, transparent), 0 0 26px color-mix(in srgb, var(--tr-c) 25%, transparent); } }
 .map-node-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.map-node-head .ag-hover { flex: 1; }
-.map-node-role { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.map-node-tags { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; }
-.map-node-model { color: var(--lv-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.map-node-act { font-size: 12px; color: var(--lv-fg); opacity: .85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.map-node-foot { margin-top: auto; display: flex; gap: 4px; font-size: 11px; color: var(--lv-muted); white-space: nowrap; overflow: hidden; }
+.map-node-head .ag-hover { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+.map-avatar { width: 20px; height: 20px; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center; color: #fff; background: hsl(var(--tr-hue, 260) 55% 50%); }
+.map-node.root .map-avatar { background: linear-gradient(135deg, var(--lv-brand), var(--lv-brand-2)); }
+.map-node-role { font-weight: 600; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-chip { font-size: 10px; padding: 0 6px; border-radius: 999px; background: var(--lv-subtle-2); color: var(--lv-muted); flex: 0 1 auto; white-space: nowrap; min-width: 0; max-width: 42%; overflow: hidden; text-overflow: ellipsis; }
+.map-node-act { font-size: 11.5px; line-height: 1.35; color: var(--lv-muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.map-node-foot { margin-top: auto; display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--lv-muted); white-space: nowrap; overflow: hidden; }
+.map-foot-meta { margin-left: auto; flex: none; display: flex; gap: 6px; font-variant-numeric: tabular-nums; }
+.map-state { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border-radius: 999px; font-weight: 600; background: var(--lv-subtle-2); color: var(--lv-muted); }
+.map-state.run { color: var(--lv-brand); background: color-mix(in srgb, var(--lv-brand) 15%, transparent); }
+.map-state.ok { color: var(--lv-ok); background: color-mix(in srgb, var(--lv-ok) 15%, transparent); }
+.map-state.err { color: var(--lv-err); background: color-mix(in srgb, var(--lv-err) 15%, transparent); }
+.map-port { position: absolute; left: 50%; transform: translateX(-50%); border-radius: 50%; background: var(--vscode-editorWidget-background, var(--lv-bg)); pointer-events: none; }
+.map-port.in { top: -6px; width: 9px; height: 9px; border: 2px solid color-mix(in srgb, var(--lv-fg) 30%, transparent); }
+.map-port.out { bottom: -7px; width: 12px; height: 12px; border: 2px solid var(--tr-c); }
 
 .map-sec-title { display: flex; align-items: center; gap: 6px; font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--lv-muted); margin: 4px 0; }
 

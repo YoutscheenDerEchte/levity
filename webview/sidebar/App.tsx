@@ -1,34 +1,43 @@
 import { useEffect, useMemo, useState } from "react";
-import type { HostToSidebar, SessionListItem, SetupInfo, SidebarState, SidebarToHost, StudioFocus, StudioSummary, ToolsState, UsageGroup } from "../../src/shared/protocol";
+import type { HostToSidebar, SessionListItem, SetupInfo, SidebarState, SidebarToHost, StudioFocus, StudioSummary, ToolsState, UsageBucket, UsageGroup } from "../../src/shared/protocol";
 import { onHostMessage, post, getState, setState } from "../shared/vscode";
 import { formatReset, relativeTime, setLocale, t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
+import { TeamRunDialog, type RunnableTeam } from "../shared/TeamRun";
 import logo from "../shared/logo.png?inline";
+import { Splash } from "./Splash";
 import { forecastExhaustion } from "../../src/shared/forecast";
 import { AGE_HELP_URL } from "../../src/shared/eligibility";
+import { REMOTE_CONTROL_URL } from "../../src/shared/links";
 
 /** Treffer der Volltextsuche (in Nachrichten), nach Sitzung. */
 interface Hits { query: string; map: Map<string, string> }
 
 const send = (m: SidebarToHost) => post(m);
 
-interface UiState { usageOpen: boolean; sessionsOpen: boolean; agentsOpen?: boolean; toolsOpen?: boolean; scope: "workspace" | "all"; query: string }
+interface UiState { accountOpen?: boolean; studioOpen?: boolean; sessionsOpen: boolean; toolsOpen?: boolean; showAll?: boolean; scope: "workspace" | "all"; query: string }
 
 export function App() {
   const [state, setStateS] = useState<SidebarState | null>(null);
-  const [ui, setUi] = useState<UiState>(() => getState<UiState>() ?? { usageOpen: true, sessionsOpen: true, scope: "workspace", query: "" });
+  const [splash, setSplash] = useState<"show" | "leave" | "done" | null>(null);
+  const [ui, setUi] = useState<UiState>(() => {
+    const saved = getState<UiState & { v?: number }>();
+    return saved?.v === 3 ? saved : { sessionsOpen: true, scope: saved?.scope ?? "workspace", query: "" };
+  });
   const [hits, setHits] = useState<Hits | null>(null);
+  const [runTeam, setRunTeam] = useState<RunnableTeam | null>(null);
 
   useEffect(() => {
     const off = onHostMessage<HostToSidebar>((m) => {
       if (m.type === "state") { setLocale(m.state.locale); setStateS(m.state); }
+      if (m.type === "splash") setSplash("show");
       if (m.type === "searchResults") setHits({ query: m.query, map: new Map(m.hits.map((h) => [h.sessionId, h.snippet])) });
     });
     send({ type: "ready" });
     return off;
   }, []);
 
-  useEffect(() => { setState(ui); }, [ui]);
+  useEffect(() => { setState({ ...ui, v: 3 }); }, [ui]);
 
   // Volltextsuche in den Gesprächen (ab 3 Zeichen, entprellt)
   useEffect(() => {
@@ -39,12 +48,16 @@ export function App() {
   }, [ui.query]);
   const liveHits = hits && hits.query === ui.query.trim() ? hits.map : undefined;
 
-  if (!state) return <div className="sb-loading"><span className="lv-dot run" /></div>;
+  const splashEl = splash === "show" || splash === "leave" ? <Splash onLeave={() => setSplash("leave")} onDone={() => setSplash("done")} /> : null;
+  if (!state) return <>{splashEl}<div className="sb-loading"><span className="lv-dot run" /></div></>;
 
   const ready = state.setup.step === "ready";
   const status = !state.agy.found ? t("agy not found") : !ready ? t("Not signed in") : `agy ${state.agy.version ?? ""}${state.tier ? ` · ${state.tier}` : ""}`;
+  const tools = state.tools;
+  const toolCount = tools ? tools.mcp.length + tools.plugins.length + tools.schedules.length + (tools.skills?.length ?? 0) : 0;
   return (
-    <div className="sb">
+    <div className={`sb ${splash === "show" ? "sp-hold" : splash ? "sp-enter" : ""}`}>
+      {splashEl}
       <header className="sb-brand">
         <img className="sb-logo" src={logo} alt="" />
         <div className="sb-brand-text">
@@ -56,28 +69,33 @@ export function App() {
         </button>
       </header>
 
-      <Section title={t("Account & usage")} open={ui.usageOpen} onToggle={() => setUi({ ...ui, usageOpen: !ui.usageOpen })}
-        action={<button className="lv-btn sb-icon" title={t("Refresh")} onClick={() => send({ type: "refresh" })}>
-          <Icon name="refresh" spin={state.loading} />
-        </button>}>
-        <Account state={state} />
-      </Section>
-
-      <Section title={t("Session manager")} count={visibleSessions(state, ui, liveHits).length || undefined} open={ui.sessionsOpen} onToggle={() => setUi({ ...ui, sessionsOpen: !ui.sessionsOpen })}>
-        <SessionList state={state} ui={ui} setUi={setUi} hits={liveHits} />
-      </Section>
+      {ready
+        ? <Quota state={state} open={!!ui.accountOpen} onToggle={() => setUi({ ...ui, accountOpen: !ui.accountOpen })} />
+        : <div className="sb-setup-wrap"><Account state={state} /></div>}
 
       {state.studio && (
-        <Section title={t("Agents & teams")} count={(state.studio.agents.length + state.studio.teams.length) || undefined}
-          open={ui.agentsOpen !== false} onToggle={() => setUi({ ...ui, agentsOpen: ui.agentsOpen === false })}
-          action={<button className="lv-btn sb-icon" title={t("Open Agent Studio")} onClick={() => send({ type: "openStudio" })}><Icon name="users" /></button>}>
-          <Agents studio={state.studio} ready={ready} />
+        <Section title={t("Agent Studio")} count={(state.studio.agents.length + state.studio.teams.length) || undefined}
+          open={ui.studioOpen !== false} onToggle={() => setUi({ ...ui, studioOpen: ui.studioOpen === false })}
+          action={<>
+            <button className="lv-btn sb-icon" title={t("New agent")} aria-label={t("New agent")} onClick={() => send({ type: "openStudio", focus: { tab: "agents", create: true } })}><Icon name="plus" /></button>
+            <button className="lv-btn sb-icon" title={t("New team")} aria-label={t("New team")} onClick={() => send({ type: "openStudio", focus: { tab: "teams", create: true } })}><Icon name="users" /></button>
+          </>}>
+          <Studio studio={state.studio} ready={ready} onRun={setRunTeam} />
         </Section>
       )}
 
+      <Section title={t("Sessions")} count={visibleSessions(state, ui, liveHits).length || undefined} open={ui.sessionsOpen} onToggle={() => setUi({ ...ui, sessionsOpen: !ui.sessionsOpen })}>
+        <SessionList state={state} ui={ui} setUi={setUi} hits={liveHits} />
+      </Section>
+
       {state.agy.found && (
-        <Section title={t("MCP, plugins & schedules")} count={state.tools ? (state.tools.mcp.filter((s) => !s.disabled).length + state.tools.plugins.filter((p) => p.enabled).length) || undefined : undefined} open={!!ui.toolsOpen} onToggle={() => setUi({ ...ui, toolsOpen: !ui.toolsOpen })}>
-          <Tools tools={state.tools} />
+        <Section title={t("MCP, plugins & skills")} count={toolCount || undefined} subtle
+          open={ui.toolsOpen !== false} onToggle={() => setUi({ ...ui, toolsOpen: ui.toolsOpen === false })}
+          action={<>
+            <button className="lv-btn sb-icon" title={t("Discover plugins & MCP servers")} aria-label={t("Discover plugins & MCP servers")} onClick={() => send({ type: "openCatalog" })}><Icon name="star" /></button>
+            <button className="lv-btn sb-icon" title={t("Add MCP server, plugin, skill or schedule")} aria-label={t("Add MCP server, plugin, skill or schedule")} onClick={() => send({ type: "toolAdd" })}><Icon name="plus" /></button>
+          </>}>
+          <Tools tools={tools} />
         </Section>
       )}
 
@@ -86,132 +104,173 @@ export function App() {
         <button className="lv-btn sb-support" onClick={() => send({ type: "sponsor" })}>
           <Icon name="heart" /> {t("Support Levity")}
         </button>
-        <button className="lv-btn sb-icon" title={t("Report a problem")} onClick={() => send({ type: "reportIssue" })}><Icon name="bug" /></button>
-        <button className="lv-btn sb-icon" title={t("What's new")} onClick={() => send({ type: "whatsNew" })}><Icon name="info" /></button>
-        <button className="lv-btn sb-icon" title={t("Settings")} onClick={() => send({ type: "openSettings" })}><Icon name="gear" /></button>
+        <button className="lv-btn sb-icon" title={t("Report a problem")} aria-label={t("Report a problem")} onClick={() => send({ type: "reportIssue" })}><Icon name="bug" /></button>
+        <button className="lv-btn sb-icon" title={t("What's new")} aria-label={t("What's new")} onClick={() => send({ type: "whatsNew" })}><Icon name="info" /></button>
+        <button className="lv-btn sb-icon" title={t("Settings")} aria-label={t("Settings")} onClick={() => send({ type: "openSettings" })}><Icon name="gear" /></button>
       </footer>
+      {runTeam && <TeamRunDialog team={runTeam} onClose={() => setRunTeam(null)}
+        onRun={(task) => send({ type: "runTeam", teamId: runTeam.id, task })}
+        onEdit={() => send({ type: "openStudio", focus: { tab: "teams", teamId: runTeam.id } })} />}
+    </div>
+  );
+}
+
+const bucketLabel = (b: UsageBucket) => (b.window === "5h" ? t("5 hours") : b.window === "weekly" ? t("Weekly") : b.name);
+
+/** Kontingente: jedes als eine kompakte Zeile (bei Pro-Abos mehrere Gruppen), darunter die aufklappbare Kontozeile. */
+function Quota({ state, open, onToggle }: { state: SidebarState; open: boolean; onToggle: () => void }) {
+  const groups = (state.usage ?? []).filter((g) => g.buckets.length);
+  const many = groups.length > 1;
+  const problem = state.eligibility ? t("Account not eligible") : state.usageError ? t("Sign-in needed") : undefined;
+  const remoteOn = state.remote?.status === "running";
+  const showDetails = open || !!problem;
+  return (
+    <div className="sb-quota">
+      {groups.map((g) => (
+        <div key={g.name} className="sb-q-group">
+          {many && <div className="sb-q-group-name" title={g.description}>{g.name}</div>}
+          {g.buckets.map((b) => <QuotaRow key={b.id} b={b} />)}
+        </div>
+      ))}
+      {!groups.length && state.loading && <div className="sb-q-row lv-muted"><span className="lv-dot run" /> {t("Loading…")}</div>}
+      <button className={`sb-acc-line ${problem ? "warn" : ""}`} onClick={onToggle} aria-expanded={showDetails} title={t("Account & usage")}>
+        <Icon name={problem ? "warn" : "user"} size={12} />
+        <span className="sb-acc-text">{problem ?? `${state.tier ?? t("agy account")}${state.account.method ? ` · ${methodLabel(state.account.method)}` : ""}`}</span>
+        {remoteOn && <span className="sb-sl-remote" title={t("Remote Control is on")}><Icon name="phone" size={11} /></span>}
+        <span className={`sb-chev ${showDetails ? "open" : ""}`}><Icon name="chev-right" /></span>
+      </button>
+      {showDetails && (
+        <div className="sb-sl-details">
+          <Account state={state} usage={false} />
+          <button className="sb-link sb-small sb-sl-refresh" onClick={() => send({ type: "refresh" })}><Icon name="refresh" size={11} spin={state.loading} /> {t("Refresh")}</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function QuotaRow({ b }: { b: UsageBucket }) {
+  const used = Math.round((1 - b.remainingFraction) * 100);
+  const at = b.disabled ? undefined : forecastExhaustion(b);
+  const level = b.disabled ? "" : used >= 100 ? "err" : used >= 80 || at ? "warn" : "";
+  const sub = b.disabled ? "" : used >= 100 ? (b.resetTime ? `${t("resets")} ${formatReset(b.resetTime)}` : t("limit reached"))
+    : at ? `${t("empty")} ${formatReset(new Date(at).toISOString())}` : b.resetTime ? `${t("resets")} ${formatReset(b.resetTime)}` : "";
+  const tip = [b.description, at ? t("Projected from your average pace in this window") : ""].filter(Boolean).join("\n");
+  return (
+    <div className={`sb-q-row ${level} ${b.disabled ? "disabled" : ""}`} title={tip || undefined}>
+      <span className="sb-q-label">{bucketLabel(b)}</span>
+      <span className="sb-bar sb-sl-bar"><span className={`sb-bar-fill ${used >= 100 ? "full" : used >= 80 ? "high" : ""}`} style={{ width: `${b.disabled ? 0 : Math.min(100, used)}%` }} /></span>
+      <span className="sb-sl-pct">{b.disabled ? "–" : `${used}%`}</span>
+      <span className="sb-sl-sub">{sub}</span>
+    </div>
+  );
+}
+
+/** Agent Studio: Teams mit einem Klick starten, eigene Agenten öffnen, Studio prominent erreichbar. */
+function Studio({ studio, ready, onRun }: { studio: StudioSummary; ready: boolean; onRun: (team: RunnableTeam) => void }) {
+  const open = (focus?: StudioFocus) => send({ type: "openStudio", focus });
+  const model = (m: string) => (m === "pro" ? "Pro" : m === "flash" ? "Flash" : "");
+  return (
+    <div className="sb-studio">
+      {studio.teams.length > 0 && (
+        <ul className="sb-quick">
+          {studio.teams.map((tm) => (
+            <li key={tm.id} className="sb-quick-row">
+              <button className="sb-quick-name" title={`${tm.members.join(" · ")}\n${t("Edit in Agent Studio")}`} onClick={() => open({ tab: "teams", teamId: tm.id })}>
+                <Icon name="users" size={12} /> <span>{tm.name}</span> <em>{tm.members.length}</em>
+              </button>
+              <button className="lv-btn sb-run" disabled={!ready} title={t("Run this team in a new chat")} onClick={() => onRun(tm)}>
+                <Icon name="play" size={10} /> {t("Run")}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {studio.agents.length > 0 ? (
+        <ul className="sb-quick">
+          {studio.agents.map((a) => (
+            <li key={a.path} className="sb-quick-row">
+              <button className="sb-quick-name" title={[a.description, t("Edit in Agent Studio")].filter(Boolean).join("\n")} onClick={() => open({ tab: "agents", path: a.path })}>
+                <Icon name="bot" size={12} /> <span>{a.name}</span>
+                <em>{[model(a.model), a.scope === "global" ? t("Global") : ""].filter(Boolean).join(" · ")}</em>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="sb-quick-empty lv-muted sb-small">
+          {t("Custom agents are specialists agy can hand work to – a reviewer, a test writer, a docs writer …")}{" "}
+          <button className="sb-link" onClick={() => open({ tab: "agents", create: true })}>{t("Create your first agent")}</button>
+        </div>
+      )}
+      <button className="sb-studio-open" onClick={() => open()}>
+        <Icon name="users" size={13} /> <span>{t("Open Agent Studio")}</span>
+      </button>
     </div>
   );
 }
 
 function Toggle({ on, busy, label, onChange }: { on: boolean; busy?: boolean; label: string; onChange: (v: boolean) => void }) {
   return (
-    <button className={`sb-toggle ${on ? "on" : ""}`} role="switch" aria-checked={on} aria-label={label} title={on ? t("Enabled – click to disable") : t("Disabled – click to enable")}
+    <button className={`sb-toggle sb-toggle-sm ${on ? "on" : ""}`} role="switch" aria-checked={on} aria-label={label} title={on ? t("Enabled – click to disable") : t("Disabled – click to enable")}
       disabled={busy} onClick={() => onChange(!on)}><i /></button>
   );
 }
 
+/** MCP-Server, Plugins und Zeitpläne – dezent, eine Zeile je Eintrag. */
 function Tools({ tools }: { tools?: ToolsState }) {
-  if (!tools) return <div className="lv-muted sb-tools-empty"><span className="lv-dot run" /> {t("Loading…")}</div>;
+  if (!tools) return <div className="lv-muted sb-small sb-tl-empty"><span className="lv-dot run" /> {t("Loading…")}</div>;
   const busy = tools.busy;
+  const skills = tools.skills ?? [];
+  const empty = !tools.mcp.length && !tools.plugins.length && !tools.schedules.length && !skills.length;
   return (
-    <div className="sb-toolbox">
-      <button className="lv-btn secondary sb-catalog-btn" onClick={() => send({ type: "openCatalog" })}>
-        <Icon name="star" size={12} /> {t("Discover plugins & MCP servers")}
-      </button>
-      <div className="sb-tools-head">
-        <span><Icon name="plug" size={12} /> {t("MCP servers")}</span>
-        <button className="lv-btn sb-icon" title={t("Add MCP server")} onClick={() => send({ type: "mcpAdd" })}><Icon name="plus" /></button>
-      </div>
-      {tools.mcp.length === 0 && <div className="lv-muted sb-tools-empty">{t("No MCP servers configured.")}</div>}
+    <ul className="sb-tl">
       {tools.mcp.map((s) => (
-        <div key={s.name} className={`sb-tool ${s.disabled ? "off" : ""}`} title={s.target}>
+        <li key={`m-${s.name}`} className={`sb-tl-row ${s.disabled ? "off" : ""}`} title={`${t("MCP server")} · ${s.target}`}>
           <Toggle on={!s.disabled} busy={busy === s.name} label={s.name} onChange={(v) => send({ type: "mcpToggle", name: s.name, enable: v })} />
-          <div className="sb-tool-main">
-            <span className="sb-tool-name">{s.name} <span className="lv-pill">{s.type}</span></span>
-            <span className="sb-tool-sub">{s.target}</span>
-          </div>
-          <button className="lv-btn sb-icon sb-tool-x" title={t("Remove")} onClick={() => send({ type: "mcpRemove", name: s.name })}><Icon name="trash" size={12} /></button>
-        </div>
+          <span className="sb-tl-name">{s.name}</span>
+          <span className="sb-tl-meta">{t("MCP")}</span>
+          <button className="lv-btn sb-icon sb-tl-x" title={t("Remove")} aria-label={`${t("Remove")}: ${s.name}`} onClick={() => send({ type: "mcpRemove", name: s.name })}><Icon name="trash" size={11} /></button>
+        </li>
       ))}
-
-      <div className="sb-tools-head">
-        <span><Icon name="bolt" size={12} /> {t("Plugins")}</span>
-        <button className="lv-btn sb-icon" title={t("Install plugin")} onClick={() => send({ type: "pluginInstall" })}><Icon name="plus" /></button>
-      </div>
-      {tools.pluginsError && <div className="sb-error">{tools.pluginsError}</div>}
-      {!tools.pluginsError && tools.plugins.length === 0 && <div className="lv-muted sb-tools-empty">{t("No plugins installed.")}</div>}
       {tools.plugins.map((p) => (
-        <div key={p.name} className={`sb-tool ${p.enabled ? "" : "off"}`} title={[p.source, p.skills.length ? `${t("Skills")}: ${p.skills.join(", ")}` : ""].filter(Boolean).join("\n")}>
+        <li key={`p-${p.name}`} className={`sb-tl-row ${p.enabled ? "" : "off"}`} title={[t("Plugin"), p.source, p.skills.length ? `${t("Skills")}: ${p.skills.join(", ")}` : ""].filter(Boolean).join("\n")}>
           <Toggle on={p.enabled} busy={busy === p.name} label={p.name} onChange={(v) => send({ type: "pluginToggle", name: p.name, enable: v })} />
-          <div className="sb-tool-main">
-            <span className="sb-tool-name">{p.name} {p.version && <span className="lv-muted">{p.version}</span>}</span>
-            <span className="sb-tool-sub">{p.source}</span>
-          </div>
-          <button className="lv-btn sb-icon sb-tool-x" title={t("Uninstall")} onClick={() => send({ type: "pluginRemove", name: p.name })}><Icon name="trash" size={12} /></button>
-        </div>
+          <span className="sb-tl-name">{p.name}</span>
+          <span className="sb-tl-meta">{p.version ? `v${p.version}` : t("Plugin")}</span>
+          <button className="lv-btn sb-icon sb-tl-x" title={t("Uninstall")} aria-label={`${t("Uninstall")}: ${p.name}`} onClick={() => send({ type: "pluginRemove", name: p.name })}><Icon name="trash" size={11} /></button>
+        </li>
       ))}
-
-      <div className="sb-tools-head">
-        <span><Icon name="clock" size={12} /> {t("Schedules")}</span>
-        <button className="lv-btn sb-icon" title={t("New schedule (agy guides you)")} onClick={() => send({ type: "scheduleNew" })}><Icon name="plus" /></button>
-      </div>
-      {tools.schedules.length === 0 && <div className="lv-muted sb-tools-empty">{t("No schedules yet. agy creates them with /schedule.")}</div>}
+      {skills.map((s) => (
+        <li key={`k-${s.path}`} className="sb-tl-row" title={[t("Skill"), s.description, s.scope === "global" ? t("All projects") : t("This project")].filter(Boolean).join("\n")}>
+          <span className="sb-tl-icon"><Icon name="book" size={11} /></span>
+          <button className="sb-tl-name sb-tl-open" onClick={() => send({ type: "skillOpen", path: s.path })}>{s.name}</button>
+          <span className="sb-tl-meta">{t("Skill")}</span>
+          <button className="lv-btn sb-icon sb-tl-x" title={t("Delete")} aria-label={`${t("Delete")}: ${s.name}`} onClick={() => send({ type: "skillRemove", path: s.path, name: s.name })}><Icon name="trash" size={11} /></button>
+        </li>
+      ))}
       {tools.schedules.map((s) => (
-        <div key={s.id} className="sb-tool" title={[s.description, s.prompt].filter(Boolean).join("\n\n")}>
-          <button className="sb-tool-main sb-tool-open" onClick={() => send({ type: "scheduleOpen", path: s.path })}>
-            <span className="sb-tool-name">{s.name}</span>
-            <span className="sb-tool-sub"><code>{s.cron}</code>{s.timeZone ? ` · ${s.timeZone}` : ""}{s.reuse ? ` · ${t("continues conversation")}` : ""}</span>
-          </button>
-          <button className="lv-btn sb-icon sb-tool-x" title={t("Delete")} onClick={() => send({ type: "scheduleRemove", id: s.id, name: s.name })}><Icon name="trash" size={12} /></button>
-        </div>
+        <li key={`s-${s.id}`} className="sb-tl-row" title={[s.description, s.prompt, t("Schedules are switched on in agy's Automations dashboard.")].filter(Boolean).join("\n\n")}>
+          <span className="sb-tl-icon"><Icon name="clock" size={11} /></span>
+          <button className="sb-tl-name sb-tl-open" onClick={() => send({ type: "scheduleOpen", path: s.path })}>{s.name}</button>
+          <span className="sb-tl-meta lv-mono">{s.cron}</span>
+          <button className="lv-btn sb-icon sb-tl-x" title={t("Delete")} aria-label={`${t("Delete")}: ${s.name}`} onClick={() => send({ type: "scheduleRemove", id: s.id, name: s.name })}><Icon name="trash" size={11} /></button>
+        </li>
       ))}
-      {tools.schedules.length > 0 && <div className="lv-muted sb-tools-note">{t("Schedules are switched on in agy's Automations dashboard.")}</div>}
-    </div>
+      {tools.pluginsError && <li className="sb-error sb-small">{tools.pluginsError}</li>}
+      {empty && (
+        <li className="lv-muted sb-small sb-tl-empty">
+          {t("No MCP servers or plugins yet.")}{" "}
+          <button className="sb-link" onClick={() => send({ type: "openCatalog" })}>{t("Discover")}</button>
+        </li>
+      )}
+    </ul>
   );
 }
 
-/** Abschnitt „Agenten & Teams“: Teams mit einem Klick starten, eigene Agenten öffnen, neu anlegen. */
-function Agents({ studio, ready }: { studio: StudioSummary; ready: boolean }) {
-  const open = (focus?: StudioFocus) => send({ type: "openStudio", focus });
-  const model = (m: string) => (m === "pro" ? "Pro" : m === "flash" ? "Flash" : "");
+function Section(props: { title: string; open: boolean; onToggle: () => void; count?: number; subtle?: boolean; action?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className="sb-toolbox sb-agentbox">
-      <div className="sb-tools-head">
-        <span><Icon name="users" size={12} /> {t("Team presets")}</span>
-        <button className="lv-btn sb-icon" title={t("New team")} onClick={() => open({ tab: "teams", create: true })}><Icon name="plus" /></button>
-      </div>
-      {studio.teams.length === 0 && <div className="lv-muted sb-tools-empty">{t("No teams yet. A team starts several subagents in parallel.")}</div>}
-      {studio.teams.map((tm) => (
-        <div key={tm.id} className="sb-tool sb-agent">
-          <button className="sb-tool-main sb-tool-open" title={t("Edit in Agent Studio")} onClick={() => open({ tab: "teams", teamId: tm.id })}>
-            <span className="sb-tool-name">{tm.name}</span>
-            <span className="sb-tool-sub">{tm.members.join(" · ")}</span>
-          </button>
-          <button className="lv-btn sb-run" disabled={!ready} title={t("Run this team in a new chat")} onClick={() => send({ type: "runTeam", teamId: tm.id })}>
-            <Icon name="play" size={10} /> {t("Run")}
-          </button>
-        </div>
-      ))}
-
-      <div className="sb-tools-head">
-        <span><Icon name="bot" size={12} /> {t("Custom agents")}</span>
-        <button className="lv-btn sb-icon" title={t("New agent")} onClick={() => open({ tab: "agents", create: true })}><Icon name="plus" /></button>
-      </div>
-      {studio.agents.length === 0 ? (
-        <div className="sb-agents-empty">
-          <p className="lv-muted">{t("Custom agents are specialists agy can hand work to – a reviewer, a test writer, a docs writer …")}</p>
-          <button className="lv-btn primary" onClick={() => open({ tab: "agents", create: true })}><Icon name="plus" size={12} /> {t("Create your first agent")}</button>
-        </div>
-      ) : studio.agents.map((a) => (
-        <div key={a.path} className="sb-tool sb-agent" title={a.description}>
-          <button className="sb-tool-main sb-tool-open" onClick={() => open({ tab: "agents", path: a.path })}>
-            <span className="sb-tool-name">{a.name} <span className="lv-pill">{a.scope === "global" ? t("Global") : t("Project")}</span>{model(a.model) && <> <span className="lv-pill">{model(a.model)}</span></>}</span>
-            <span className="sb-tool-sub">{a.description}</span>
-          </button>
-          <button className="lv-btn sb-icon sb-tool-x" title={t("Edit in Agent Studio")} onClick={() => open({ tab: "agents", path: a.path })}><Icon name="edit" size={12} /></button>
-        </div>
-      ))}
-      <button className="lv-btn secondary sb-catalog-btn sb-studio-btn" onClick={() => open()}>
-        <Icon name="users" size={12} /> {t("Open Agent Studio")}
-      </button>
-    </div>
-  );
-}
-
-function Section(props: { title: string; open: boolean; onToggle: () => void; count?: number; action?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <section className={`sb-section ${props.open ? "open" : ""}`}>
+    <section className={`sb-section ${props.open ? "open" : ""} ${props.subtle ? "subtle" : ""}`}>
       <header className="sb-section-head">
         <button className="sb-section-toggle" onClick={props.onToggle} aria-expanded={props.open}>
           <span className="sb-chev"><Icon name="chev-right" /></span> <span>{props.title}</span>
@@ -224,7 +283,7 @@ function Section(props: { title: string; open: boolean; onToggle: () => void; co
   );
 }
 
-function Account({ state }: { state: SidebarState }) {
+function Account({ state, usage = true }: { state: SidebarState; usage?: boolean }) {
   const elig = state.eligibility && <Eligibility e={state.eligibility} canSwitch={state.account.canLogout} />;
   if (state.setup.step !== "ready") return <>{elig}<Setup state={state} /></>;
   const acc = state.account;
@@ -242,7 +301,7 @@ function Account({ state }: { state: SidebarState }) {
         </>}
       </div>
       {elig}
-      {state.usage?.map((g) => <UsageGroupView key={g.name} group={g} />)}
+      {usage && state.usage?.map((g) => <UsageGroupView key={g.name} group={g} />)}
       {state.remote && <Remote r={state.remote} />}
       {state.usageError && !state.eligibility && (
         <div className="sb-card warn sb-small">
@@ -281,13 +340,18 @@ function Remote({ r }: { r: NonNullable<SidebarState["remote"]> }) {
   const on = r.status === "running";
   const sub = r.busy ? t("Working…")
     : on ? `${t("Connected")}${r.instance ? ` · ${r.instance}` : ""}`
-    : t("Continue sessions in the Antigravity app");
+    : t("Continue sessions in your browser – also on your phone");
   return (
-    <div className={`sb-remote ${on ? "on" : ""}`} title={r.error ?? r.text}>
+    <div className={`sb-remote ${on ? "on" : ""}`} title={r.error ?? (on ? r.text : t("Starts a background service. Then continue at antigravity.google.com with the same Google account."))}>
       <span className="sb-remote-icon"><Icon name="phone" size={13} /></span>
       <div className="sb-who-text">
         <span className="sb-remote-name">{t("Remote Control")}{on && <span className="lv-dot ok" />}</span>
         <span className={`sb-who-sub ${r.error ? "sb-err" : ""}`}>{r.error ? r.error : sub}</span>
+        {on && !r.busy && (
+          <button className="sb-link sb-small sb-remote-link" title={t("Sign in with the same Google account and pick this computer")} onClick={() => send({ type: "openUrl", url: REMOTE_CONTROL_URL })}>
+            <Icon name="link" size={11} /> antigravity.google.com
+          </button>
+        )}
       </div>
       <button className={`lv-btn ${on ? "" : "secondary"}`} disabled={r.busy} onClick={() => send({ type: "remoteControl", action: on ? "stop" : "start" })}>
         {on ? t("Stop") : t("Start")}
@@ -488,41 +552,67 @@ function visibleSessions(state: SidebarState, ui: UiState, hits?: Map<string, st
   return list;
 }
 
+const LIMIT = 8;
+type DayGroup = "open" | "today" | "yesterday" | "week" | "earlier";
+function dayGroup(s: SessionListItem, now = new Date()): DayGroup {
+  if (s.open || s.busy) return "open";
+  const d = s.updatedAt ? new Date(s.updatedAt) : undefined;
+  if (!d || !Number.isFinite(d.getTime())) return "earlier";
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const day = 86_400_000;
+  if (d.getTime() >= start) return "today";
+  if (d.getTime() >= start - day) return "yesterday";
+  if (d.getTime() >= start - 6 * day) return "week";
+  return "earlier";
+}
+const GROUP_LABEL: Record<DayGroup, string> = { open: "Open now", today: "Today", yesterday: "Yesterday", week: "This week", earlier: "Earlier" };
+
 function SessionList({ state, ui, setUi, hits }: { state: SidebarState; ui: UiState; setUi: (u: UiState) => void; hits?: Map<string, string> }) {
-  const [searching, setSearching] = useState(!!ui.query);
   const sessions = useMemo(() => visibleSessions(state, ui, hits), [state, ui, hits]);
-  const activeCount = state.sessions.filter((s) => s.open).length;
+  const searching = !!ui.query.trim();
+  const shown = searching || ui.showAll ? sessions : sessions.slice(0, LIMIT);
+  const groups: { key: DayGroup; items: SessionListItem[] }[] = [];
+  for (const s of shown) {
+    const key = dayGroup(s);
+    const g = groups.find((x) => x.key === key);
+    if (g) g.items.push(s); else groups.push({ key, items: [s] });
+  }
+  const order: DayGroup[] = ["open", "today", "yesterday", "week", "earlier"];
+  groups.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
+  const all = ui.scope === "all";
 
   return (
     <>
-      <div className="sb-tools">
-        <div className="sb-seg" role="tablist">
-          <button role="tab" aria-selected={ui.scope === "workspace"} className={ui.scope === "workspace" ? "on" : ""} onClick={() => setUi({ ...ui, scope: "workspace" })}>
-            <Icon name="folder" /> <span className="sb-seg-label">{t("This workspace")}</span>
-          </button>
-          <button role="tab" aria-selected={ui.scope === "all"} className={ui.scope === "all" ? "on" : ""} onClick={() => setUi({ ...ui, scope: "all" })}>
-            <Icon name="globe" /> {t("All")}
-          </button>
-        </div>
-        <span className="sb-active" title={`${t("Active")}: ${activeCount}`}><Icon name="bolt" /> {activeCount}</span>
-        <button className="lv-btn sb-icon" title={t("Search sessions")} onClick={() => { setSearching(!searching); if (searching) setUi({ ...ui, query: "" }); }}>
-          <Icon name="search" />
+      <div className="sb-find">
+        <span className="sb-find-icon"><Icon name="search" size={12} /></span>
+        <input className="sb-search" placeholder={t("Search sessions")} aria-label={t("Search titles and messages")} value={ui.query}
+          onChange={(e) => setUi({ ...ui, query: e.target.value })}
+          onKeyDown={(e) => { if (e.key === "Escape") setUi({ ...ui, query: "" }); }} />
+        <button className={`lv-btn sb-scope ${all ? "all" : ""}`} onClick={() => setUi({ ...ui, scope: all ? "workspace" : "all" })}
+          title={all ? t("Showing sessions from all folders – click for this folder only") : t("Showing sessions from this folder – click for all folders")}>
+          <Icon name={all ? "globe" : "folder"} size={12} /> <span>{all ? t("All") : t("This folder")}</span>
         </button>
       </div>
-      {searching && (
-        <input className="sb-search" autoFocus placeholder={t("Search titles and messages")} value={ui.query}
-          onChange={(e) => setUi({ ...ui, query: e.target.value })} />
-      )}
       {state.sessionsError && <div className="sb-card warn sb-small">{state.sessionsError}</div>}
       {sessions.length === 0 && !state.sessionsError && (
         <div className="sb-empty">
-          <div>{t("No sessions yet")}</div>
-          <div className="lv-muted sb-small">{t("Start a new session to talk to agy.")}</div>
+          <div>{searching ? t("No matches.") : t("No sessions yet")}</div>
+          {!searching && <div className="lv-muted sb-small">{t("Start a new session to talk to agy.")}</div>}
         </div>
       )}
-      <ul className="sb-list">
-        {sessions.map((s) => <SessionRow key={s.sessionId} s={s} snippet={hits?.get(s.sessionId)} query={ui.query.trim()} />)}
-      </ul>
+      {groups.map((g) => (
+        <div key={g.key} className="sb-day">
+          <div className="sb-day-label">{t(GROUP_LABEL[g.key])}</div>
+          <ul className="sb-list">
+            {g.items.map((s) => <SessionRow key={s.sessionId} s={s} snippet={hits?.get(s.sessionId)} query={ui.query.trim()} />)}
+          </ul>
+        </div>
+      ))}
+      {!searching && sessions.length > LIMIT && (
+        <button className="sb-link sb-small sb-more-sessions" onClick={() => setUi({ ...ui, showAll: !ui.showAll })}>
+          {ui.showAll ? t("Show fewer") : t("Show all ({0})").replace("{0}", String(sessions.length))}
+        </button>
+      )}
     </>
   );
 }
@@ -551,6 +641,7 @@ function SessionRow({ s, snippet, query }: { s: SessionListItem; snippet?: strin
         {snippet && <Snippet text={snippet} query={query} />}
       </button>
       <span className="sb-row-actions">
+        <button className="lv-btn sb-icon" title={t("Open project")} aria-label={`${t("Open project")}: ${s.title}`} onClick={() => send({ type: "openProject", sessionId: s.sessionId, cwd: s.cwd })}><Icon name="folder" size={13} /></button>
         <button className="lv-btn sb-icon" title={t("Swarm replay")} onClick={() => send({ type: "replaySession", sessionId: s.sessionId, title: s.title })}><Icon name="history" size={13} /></button>
         <button className="lv-btn sb-icon" title={`${t("Rename")} (F2)`} onClick={rename}><Icon name="edit" size={13} /></button>
         <button className="lv-btn sb-icon" title={`${t("Delete")} (Del)`} onClick={remove} disabled={s.busy}><Icon name="trash" size={13} /></button>

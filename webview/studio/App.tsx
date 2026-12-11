@@ -1,9 +1,14 @@
 // Agent Studio: eigene Subagents per Formular statt Markdown, dazu Team-Vorlagen zum Starten mit einem Klick.
 import { useEffect, useState } from "react";
-import type { HostToStudio, StudioAgent, StudioFocus, StudioToHost, SubagentModel, TeamMember, TeamPreset } from "../../src/shared/protocol";
+import type { AgentResources, HostToStudio, StudioAgent, StudioFocus, StudioToHost, SubagentModel, TeamLiveInfo, TeamMember, TeamPreset } from "../../src/shared/protocol";
+import { addMember, addParallel, memberId, removeMember, startNow, teamStages, withIds, wouldCycle } from "../../src/shared/team";
+import { LiveBar, LiveChip, TeamCanvas, agentLabel, modelLabel, type PaletteItem } from "./TeamCanvas";
+import { agentHue } from "../shared/TeamRun";
+import { AgentAccess } from "./AgentAccess";
 import { onHostMessage, post } from "../shared/vscode";
 import { setLocale, t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
+import { TeamRunDialog } from "../shared/TeamRun";
 
 const send = (m: StudioToHost) => post(m);
 const KNOWN_TOOLS = ["read_file", "edit_file", "write_file", "run_command", "send_message"];
@@ -13,17 +18,20 @@ const POLICIES: { value: StudioAgent["commandExecutionPolicy"]; label: string }[
   { value: "eager", label: "Eager" },
   { value: "off", label: "Off – never run commands" },
 ];
+
 const MEMBER_MODELS: SubagentModel[] = ["inherit", "flash_lite", "flash", "pro"];
 
 const blank = (scope: StudioAgent["scope"]): StudioAgent => ({
   name: "", description: "", model: "inherit", tools: [], subagent: true, mainAgent: true,
-  commandExecutionPolicy: "sandbox", body: "# System Prompt\n\n", scope,
+  commandExecutionPolicy: "sandbox", inheritCustomizations: true, mcpServers: [], plugins: [], skills: [], body: "# System Prompt\n\n", scope,
 });
+const NO_RESOURCES: AgentResources = { mcp: [], plugins: [], skills: [] };
 
 export function App() {
   const [agents, setAgents] = useState<StudioAgent[]>([]);
   const [teams, setTeams] = useState<TeamPreset[]>([]);
   const [builtins, setBuiltins] = useState<string[]>([]);
+  const [resources, setResources] = useState<AgentResources>(NO_RESOURCES);
   const [hasWs, setHasWs] = useState(true);
   const [tab, setTab] = useState<"agents" | "teams">("agents");
   const [edit, setEdit] = useState<{ agent: StudioAgent; previousPath?: string } | null>(null);
@@ -32,13 +40,15 @@ export function App() {
   const [, setLang] = useState("en");
   // Aus der Seitenleiste: bestimmten Agenten/Team zeigen oder gleich einen neuen anlegen
   const [focus, setFocus] = useState<(StudioFocus & { n: number }) | null>(null);
+  const [lives, setLives] = useState<TeamLiveInfo[]>([]);
 
   useEffect(() => {
     const off = onHostMessage<HostToStudio>((m) => {
       if (m.type === "init") { setLocale(m.locale); setLang(m.locale); setHasWs(m.hasWorkspace); }
-      if (m.type === "state") { setAgents(m.agents); setTeams(m.teams); setBuiltins(m.builtins); }
+      if (m.type === "state") { setAgents(m.agents); setTeams(m.teams); setBuiltins(m.builtins); setResources(m.resources ?? NO_RESOURCES); }
       if (m.type === "error") { setError(m.message); setSaved(false); }
       if (m.type === "focus") { setTab(m.focus.tab); setFocus({ ...m.focus, n: Date.now() }); }
+      if (m.type === "teamLive") setLives(m.lives);
       if (m.type === "saved") {
         setError(null); setSaved(true);
         setEdit((e) => (e ? { ...e, previousPath: m.path } : e));
@@ -67,20 +77,21 @@ export function App() {
       </header>
       {error && <div className="st-error" role="alert"><Icon name="warn" size={13} /> {error}<button className="lv-btn" onClick={() => setError(null)}><Icon name="x" size={11} /></button></div>}
       {tab === "agents"
-        ? <AgentsTab agents={agents} edit={edit} setEdit={(e) => { setError(null); setEdit(e); }} hasWs={hasWs} saved={saved} />
-        : <TeamsTab teams={teams} agentNames={[...builtins, ...agents.filter((a) => a.subagent).map((a) => a.name)]}
+        ? <AgentsTab agents={agents} edit={edit} setEdit={(e) => { setError(null); setEdit(e); }} hasWs={hasWs} saved={saved} resources={resources} />
+        : <TeamsTab teams={teams} lives={lives}
+            palette={[...builtins.map((name): PaletteItem => ({ name, builtin: true })), ...agents.filter((a) => a.subagent).map((a): PaletteItem => ({ name: a.name, builtin: false, description: a.description }))]}
             focus={focus?.tab === "teams" ? focus : null} onFocusDone={() => setFocus(null)} />}
     </div>
   );
 }
 
-function AgentsTab({ agents, edit, setEdit, hasWs, saved }: {
+function AgentsTab({ agents, edit, setEdit, hasWs, saved, resources }: {
   agents: StudioAgent[]; edit: { agent: StudioAgent; previousPath?: string } | null;
-  setEdit: (e: { agent: StudioAgent; previousPath?: string } | null) => void; hasWs: boolean; saved: boolean;
+  setEdit: (e: { agent: StudioAgent; previousPath?: string } | null) => void; hasWs: boolean; saved: boolean; resources: AgentResources;
 }) {
+  const [customTool, setCustomTool] = useState("");
   const a = edit?.agent;
   const set = (patch: Partial<StudioAgent>) => a && setEdit({ ...edit!, agent: { ...a, ...patch } });
-  const [customTool, setCustomTool] = useState("");
   return (
     <div className="st-split">
       <aside className="st-list">
@@ -88,7 +99,7 @@ function AgentsTab({ agents, edit, setEdit, hasWs, saved }: {
         {agents.length === 0 && <p className="lv-muted st-empty">{t("No custom agents yet. Create one – agy can then delegate work to it.")}</p>}
         {agents.map((x) => (
           <button key={x.path} className={`st-item ${edit?.previousPath === x.path ? "on" : ""}`} onClick={() => setEdit({ agent: x, previousPath: x.path })}>
-            <span className="st-item-name">{x.name}</span>
+            <span className="st-item-name"><span className="st-dot" style={{ ["--tr-hue" as string]: String(agentHue(x.name)) }} />{x.name}</span>
             <span className="st-item-meta">
               <span className="lv-pill">{x.scope === "global" ? t("Global") : t("Workspace")}</span>
               {x.model !== "inherit" && <span className="lv-pill">{x.model}</span>}
@@ -152,6 +163,7 @@ function AgentsTab({ agents, edit, setEdit, hasWs, saved }: {
               <label className="st-check"><input type="checkbox" checked={a.mainAgent} onChange={(e) => set({ mainAgent: e.target.checked })} /> {t("Selectable as main agent (/agents)")}</label>
             </div>
           </div>
+          <AgentAccess a={a} set={set} resources={resources} />
           <label className="st-grow"><span>{t("Instructions")} <span className="lv-muted">– {t("the agent's system prompt (Markdown)")}</span></span>
             <textarea className="lv-mono st-body" value={a.body} onChange={(e) => set({ body: e.target.value })} required />
           </label>
@@ -170,20 +182,22 @@ function AgentsTab({ agents, edit, setEdit, hasWs, saved }: {
   );
 }
 
-function TeamsTab({ teams, agentNames, focus, onFocusDone }: {
-  teams: TeamPreset[]; agentNames: string[]; focus: (StudioFocus & { n: number }) | null; onFocusDone: () => void;
+function TeamsTab({ teams, lives, palette, focus, onFocusDone }: {
+  teams: TeamPreset[]; lives: TeamLiveInfo[]; palette: PaletteItem[]; focus: (StudioFocus & { n: number }) | null; onFocusDone: () => void;
 }) {
   const [selId, setSelId] = useState<string | null>(teams[0]?.id ?? null);
   const [draft, setDraft] = useState<TeamPreset | null>(null);
-  const [task, setTask] = useState("");
-  const sel = teams.find((x) => x.id === selId) ?? null;
+  const [running, setRunning] = useState(false);
+  // Formular und Leinwand gekoppelt: Hover hebt beide hervor, Klick auf eine Karte springt zur Zeile
+  const [hover, setHover] = useState<string | null>(null);
+  const [picked, setPicked] = useState<{ id: string; n: number } | null>(null);
+  const raw = teams.find((x) => x.id === selId) ?? null;
+  const sel = raw && { ...raw, members: withIds(raw.members) };
   useEffect(() => { setDraft(sel ? structuredClone(sel) : null); }, [selId, teams]);
   const saveAll = (list: TeamPreset[]) => send({ type: "saveTeams", teams: list });
-  const setMember = (i: number, patch: Partial<TeamMember>) => draft && setDraft({ ...draft, members: draft.members.map((m, k) => (k === i ? { ...m, ...patch } : m)) });
   const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(sel);
-  const names = [...new Set([...agentNames, ...(draft?.members.map((m) => m.agent) ?? [])])];
   const newTeam = () => {
-    const team: TeamPreset = { id: `t${Date.now().toString(36)}`, name: t("New team"), members: [{ agent: "self", model: "inherit", brief: "" }] };
+    const team: TeamPreset = { id: `t${Date.now().toString(36)}`, name: t("New team"), members: [{ id: "m1", agent: "self", model: "inherit", brief: "" }] };
     saveAll([...teams, team]); setSelId(team.id);
   };
   useEffect(() => {
@@ -193,53 +207,117 @@ function TeamsTab({ teams, agentNames, focus, onFocusDone }: {
     else return;
     onFocusDone();
   }, [focus, teams]);
+  const live = draft ? lives.find((l) => l.teamId === draft.id) : undefined;
+  const names = [...new Set([...palette.map((p) => p.name), ...(draft?.members.map((m) => m.agent) ?? [])])];
 
   return (
     <div className="st-split">
-      <aside className="st-list">
+      <aside className="st-list st-list-narrow">
         <button className="lv-btn primary st-new" onClick={newTeam}><Icon name="plus" size={12} /> {t("New team")}</button>
-        {teams.map((x) => (
-          <button key={x.id} className={`st-item ${x.id === selId ? "on" : ""}`} onClick={() => setSelId(x.id)}>
-            <span className="st-item-name">{x.name}</span>
-            <span className="st-item-desc">{x.members.map((m) => m.agent).join(" · ")}</span>
-          </button>
-        ))}
+        {teams.map((x) => {
+          const l = lives.find((v) => v.teamId === x.id);
+          return (
+            <button key={x.id} className={`st-item ${x.id === selId ? "on" : ""}`} onClick={() => setSelId(x.id)}>
+              <span className="st-item-name">{l && <span className={`lv-dot ${l.leadBusy ? "run" : "ok"}`} />}{x.name}</span>
+              <span className="st-item-desc">{x.members.length} {t(x.members.length === 1 ? "member" : "members")}</span>
+            </button>
+          );
+        })}
       </aside>
       {!draft ? <div className="st-placeholder lv-muted"><Icon name="users" size={28} /><p>{t("A team preset starts several subagents in parallel, each with its own model and brief.")}</p></div> : (
-        <div className="st-form">
-          <label>{t("Team name")}<input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></label>
-          <div className="st-field">
-            <span>{t("Members")}</span>
-            <div className="st-members">
-              {draft.members.map((m, i) => (
-                <div key={i} className="st-member">
-                  <select value={m.agent} onChange={(e) => setMember(i, { agent: e.target.value })} aria-label={t("Agent")}>
-                    {names.map((n) => <option key={n} value={n}>{n}</option>)}
-                  </select>
-                  <select value={m.model} onChange={(e) => setMember(i, { model: e.target.value as SubagentModel })} aria-label={t("Model")}>
-                    {MEMBER_MODELS.map((v) => <option key={v} value={v}>{v === "inherit" ? t("Same as parent") : v === "flash_lite" ? "Flash Lite" : v === "flash" ? "Flash" : "Pro"}</option>)}
-                  </select>
-                  <input value={m.brief} placeholder={t("What should this member do?")} onChange={(e) => setMember(i, { brief: e.target.value })} />
-                  <button className="lv-btn" title={t("Remove")} onClick={() => setDraft({ ...draft, members: draft.members.filter((_, k) => k !== i) })} disabled={draft.members.length <= 1}><Icon name="trash" size={12} /></button>
-                </div>
-              ))}
-              <button className="sb-link st-add" onClick={() => setDraft({ ...draft, members: [...draft.members, { agent: "self", model: "inherit", brief: "" }] })}><Icon name="plus" size={11} /> {t("Add member")}</button>
-            </div>
-          </div>
-          <div className="st-actions">
-            <button className="lv-btn primary" disabled={!dirty} onClick={() => saveAll(teams.map((x) => (x.id === draft.id ? draft : x)))}>{t("Save")}</button>
+        <div className="st-team">
+          <div className="st-team-bar">
+            <input className="st-team-name" value={draft.name} aria-label={t("Team name")} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+            {dirty && <span className="st-unsaved">{t("Unsaved changes")}</span>}
             <span className="st-spacer" />
-            <button className="lv-btn st-danger" onClick={() => { saveAll(teams.filter((x) => x.id !== draft.id)); setSelId(null); }}><Icon name="trash" size={12} /> {t("Delete team")}</button>
-          </div>
-          <div className="st-run">
-            <label>{t("Task for the team")}<textarea rows={3} value={task} placeholder={t("e.g. Review the changes in src/payments and suggest fixes")} onChange={(e) => setTask(e.target.value)} /></label>
-            <button className="lv-btn primary" disabled={!task.trim() || dirty} title={dirty ? t("Save the team first") : undefined}
-              onClick={() => { send({ type: "runTeam", teamId: draft.id, task }); setTask(""); }}>
-              <Icon name="play" size={11} /> {t("Run team in a new chat")}
+            <button className="lv-btn primary" disabled={!dirty} onClick={() => saveAll(teams.map((x) => (x.id === draft.id ? draft : x)))}>{t("Save")}</button>
+            <button className="lv-btn secondary" disabled={dirty || !draft.members.length} title={dirty ? t("Save the team first") : undefined} onClick={() => setRunning(true)}>
+              <Icon name="play" size={11} /> {t("Run team…")}
             </button>
+            <button className="lv-btn st-danger" title={t("Delete team")} aria-label={t("Delete team")} onClick={() => { saveAll(teams.filter((x) => x.id !== draft.id)); setSelId(null); }}><Icon name="trash" size={12} /></button>
+          </div>
+          {live && <div className="st-team-live"><LiveBar live={live}
+            onOpenChat={() => send({ type: "openChat", sessionId: live.sessionId, title: live.title })}
+            onAgentMap={() => send({ type: "openAgentMap", sessionId: live.sessionId })}
+            onDismiss={() => send({ type: "dismissLive", teamId: draft.id })} /></div>}
+          <div className="st-team-body">
+            <TeamForm draft={draft} setDraft={setDraft} names={names} live={live} hover={hover} onHover={setHover} picked={picked} onPick={(id) => setPicked({ id, n: Date.now() })} />
+            <TeamCanvas team={draft} onChange={setDraft} palette={palette} live={live} hover={hover} onHover={setHover}
+              onPick={(id) => setPicked({ id, n: Date.now() })} />
           </div>
         </div>
       )}
+      {draft && running && <TeamRunDialog team={{ id: draft.id, name: draft.name, crew: draft.members }} onClose={() => setRunning(false)}
+        onRun={(task) => send({ type: "runTeam", teamId: draft.id, task })} />}
+    </div>
+  );
+}
+
+/** Mitglieder als kompakte Zeilen (Agent, Modell, Auftrag) – neben der Leinwand, gleiche Nummern wie die Karten. */
+function TeamForm({ draft, setDraft, names, live, hover, onHover, picked, onPick }: {
+  draft: TeamPreset; setDraft: (t: TeamPreset) => void; names: string[]; live?: TeamLiveInfo;
+  hover: string | null; onHover: (id: string | null) => void; picked: { id: string; n: number } | null; onPick: (id: string) => void;
+}) {
+  const setMembers = (members: TeamMember[]) => setDraft({ ...draft, members: withIds(members) });
+  const setMember = (i: number, patch: Partial<TeamMember>) => setMembers(draft.members.map((m, k) => (k === i ? { ...m, ...patch } : m)));
+  const added = (r: { members: TeamMember[]; id: string }) => { setMembers(r.members); onPick(r.id); };
+  const stages = teamStages(draft.members);
+  const multi = new Set(stages).size > 1;
+  useEffect(() => {
+    if (!picked) return;
+    const row = document.querySelector<HTMLElement>(`[data-row="${picked.id}"]`);
+    row?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    row?.querySelector<HTMLInputElement>("textarea")?.focus();
+  }, [picked]);
+  return (
+    <div className="st-tform">
+      <div className="st-tform-head">{t("Members")}</div>
+      {draft.members.map((m, i) => {
+        const id = memberId(m, i);
+        // mögliche Vorgänger: alle anderen, die nicht (indirekt) auf dieses Mitglied warten
+        const before = draft.members.map((x, k) => ({ id: memberId(x, k), n: k + 1, agent: x.agent }))
+          .filter((x) => x.id !== id && (m.after?.includes(x.id) || !wouldCycle(draft.members, x.id, id)));
+        const toggle = (o: string) => setMember(i, { after: m.after?.includes(o) ? m.after.filter((a) => a !== o) : [...(m.after ?? []), o] });
+        return (
+          <div key={id} data-row={id} className={`st-trow ${hover === id ? "hl" : ""}`} style={{ ["--tr-hue" as string]: String(agentHue(m.agent)) }}
+            onMouseEnter={() => onHover(id)} onMouseLeave={() => onHover(null)} onFocus={() => onHover(id)}>
+            <div className="st-trow-top">
+              <span className="tc-num">{i + 1}</span>
+              <select value={m.agent} onChange={(e) => setMember(i, { agent: e.target.value })} aria-label={t("Agent")}>
+                {names.map((n) => <option key={n} value={n}>{agentLabel(n)}</option>)}
+              </select>
+              <select value={m.model} onChange={(e) => setMember(i, { model: e.target.value as SubagentModel })} aria-label={t("Model")}>
+                {MEMBER_MODELS.map((v) => <option key={v} value={v}>{modelLabel(v)}</option>)}
+              </select>
+              <button className="lv-btn st-ticon" title={t("Remove")} aria-label={t("Remove")} disabled={draft.members.length <= 1}
+                onClick={() => setMembers(removeMember(draft.members, id))}><Icon name="trash" size={12} /></button>
+            </div>
+            <textarea rows={2} value={m.brief} placeholder={t("What should this member do?")} onChange={(e) => setMember(i, { brief: e.target.value })} />
+            <div className="st-flow">
+              <span className="st-flow-label">{t("Starts")}</span>
+              <button type="button" className={`st-chip ${m.after?.length ? "" : "on"}`} aria-pressed={!m.after?.length} title={t("Starts together with the task")}
+                onClick={() => setMembers(startNow(draft.members, id))}>{t("right away")}</button>
+              {before.map((o) => {
+                const on = !!m.after?.includes(o.id);
+                return <button key={o.id} type="button" className={`st-chip st-after ${on ? "on" : ""}`} aria-pressed={on}
+                  style={{ ["--tr-hue" as string]: String(agentHue(o.agent)) }} title={`${t("Waits for the result of member")} ${o.n}`}
+                  onMouseEnter={() => onHover(o.id)} onMouseLeave={() => onHover(id)}
+                  onClick={() => toggle(o.id)}>{t("after")} <span className="tc-num">{o.n}</span></button>;
+              })}
+              <span className="st-spacer" />
+              {multi && <span className="st-stage lv-muted">{t("Stage")} {stages[i] + 1}</span>}
+              {live?.members[i] && <LiveChip live={live.members[i]} />}
+            </div>
+            <div className="st-trow-add">
+              <button type="button" className="sb-link" title={t("New member that waits for this result")} onClick={() => added(addMember(draft.members, "self", [id]))}>
+                <Icon name="plus" size={10} /> {t("Then")}</button>
+              <button type="button" className="sb-link" title={t("New member that starts at the same time as this one")} onClick={() => added(addParallel(draft.members, id))}>
+                <Icon name="branch" size={10} /> {t("In parallel")}</button>
+            </div>
+          </div>
+        );
+      })}
+      <button className="sb-link st-add" onClick={() => added(addMember(draft.members, "self"))}><Icon name="plus" size={11} /> {t("Add member")}</button>
     </div>
   );
 }
